@@ -2,8 +2,9 @@ import Foundation
 
 /// Résultat d'une demande de fermeture de cellule.
 enum GridCloseOutcome: Equatable, Sendable {
-    /// Un voisin a absorbé la cellule : elle a disparu de la grille.
-    case removed(GridLayout)
+    /// Un voisin a absorbé la cellule : elle a disparu de la grille. `absorbedBy` identifie le
+    /// voisin, à qui revient naturellement le focus.
+    case removed(layout: GridLayout, absorbedBy: UUID)
     /// Aucun voisin ne partage exactement l'arête opposée. La géométrie est conservée telle quelle ;
     /// c'est à l'appelant de vider la cellule et d'y afficher un lanceur.
     case vacated
@@ -149,7 +150,7 @@ enum GridEngine {
                 result.cells[index].setStart(on: axis, to: target.start(on: axis))
                 result.cells[index].grow(on: axis, by: target.span(on: axis))
             }
-            return .removed(canonicalized(result))
+            return .removed(layout: canonicalized(result), absorbedBy: neighbour.id)
         }
 
         return .vacated

@@ -164,7 +164,7 @@ struct GridEngineTests {
         let split = try #require(GridEngine.split(layout, cell: left, axis: .columns))
         layout = split.layout
 
-        guard case let .removed(result) = GridEngine.close(layout, cell: split.newCell) else {
+        guard case let .removed(result, _) = GridEngine.close(layout, cell: split.newCell) else {
             Issue.record("la cellule aurait dû être absorbée")
             return
         }
@@ -181,7 +181,7 @@ struct GridEngineTests {
         let split = try #require(GridEngine.split(layout, cell: left, axis: .columns))
         layout = split.layout
 
-        guard case let .removed(result) = GridEngine.close(layout, cell: left) else {
+        guard case let .removed(result, _) = GridEngine.close(layout, cell: left) else {
             Issue.record("la cellule aurait dû être absorbée")
             return
         }
@@ -202,7 +202,7 @@ struct GridEngineTests {
 
         // La cellule haut-droite a pour voisins : à gauche une cellule deux fois plus haute,
         // en bas une cellule de même largeur — donc absorbable par le bas, pas par la gauche.
-        guard case let .removed(result) = GridEngine.close(layout, cell: first.newCell) else {
+        guard case let .removed(result, _) = GridEngine.close(layout, cell: first.newCell) else {
             Issue.record("le voisin du bas aurait dû absorber la cellule")
             return
         }
@@ -234,7 +234,7 @@ struct GridEngineTests {
             try GridEngine.validate(layout)
 
             let ids = [a, firstSplit.newCell, secondSplit.newCell]
-            guard case let .removed(result) = GridEngine.close(layout, cell: ids[victim]) else {
+            guard case let .removed(result, _) = GridEngine.close(layout, cell: ids[victim]) else {
                 Issue.record("la cellule \(victim) aurait dû être absorbée")
                 return
             }
@@ -335,7 +335,7 @@ struct GridEngineTests {
                         layout = result.layout
                     }
                 case 5..<8:
-                    if case let .removed(result) = GridEngine.close(layout, cell: cell.id) {
+                    if case let .removed(result, _) = GridEngine.close(layout, cell: cell.id) {
                         layout = result
                     }
                 default:

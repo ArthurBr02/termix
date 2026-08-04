@@ -1,15 +1,21 @@
 import SwiftUI
 
-/// Contenu d'une fenêtre de workspace.
-///
-/// J0 : coquille vide, le temps que la grille et les terminaux arrivent en J1.
+/// Contenu d'une fenêtre de workspace : la grille de terminaux.
 struct RootView: View {
+    @State private var state = AppState()
+
     var body: some View {
-        ContentUnavailableView(
-            "Termix",
-            systemImage: "square.split.2x2",
-            description: Text("La grille de terminaux arrive au jalon J1.")
-        )
-        .frame(minWidth: 720, minHeight: 460)
+        GridView(state: state)
+            .frame(minWidth: 640, minHeight: 400)
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .focusedSceneValue(\.appState, state)
+            .onAppear {
+                state.bootstrap()
+                // Le terminal n'est premier répondant qu'une fois la fenêtre en place.
+                DispatchQueue.main.async {
+                    if let cell = state.focusedCell { state.sessions[cell]?.focus() }
+                }
+            }
+            .onDisappear { state.shutdown() }
     }
 }
