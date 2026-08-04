@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Pas de bac à sable : Termix doit lire ~/.ssh, parler au socket ssh-agent et lancer
+	  /usr/bin/ssh dans un PTY. Le sandbox casserait les trois. La distribution passe donc par
+	  Developer ID + notarisation, jamais par le Mac App Store. Voir CLAUDE.md, règle 3.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

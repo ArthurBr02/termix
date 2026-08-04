@@ -1,0 +1,22 @@
+specs/
+.DS_Store
+
+## Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.dSYM
+*.dSYM.zip
+
+## Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+## Sorties de notarisation
+dist/
