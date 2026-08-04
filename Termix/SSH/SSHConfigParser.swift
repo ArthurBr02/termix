@@ -38,7 +38,8 @@ enum SSHConfigParser {
         return SSHConfig(
             sections: state.sections,
             diagnostics: state.diagnostics,
-            visitedPaths: state.visitedPaths
+            visitedPaths: state.visitedPaths,
+            includes: state.includes
         )
     }
 
@@ -51,6 +52,7 @@ enum SSHConfigParser {
         var sections: [SSHConfigSection] = []
         var diagnostics: [SSHConfigDiagnostic] = []
         var visitedPaths: [String] = []
+        var includes: [SSHIncludeDirective] = []
         /// Chaîne d'inclusion en cours, pour détecter les cycles.
         var includeChain: [String] = []
         var current: SSHConfigSection?
@@ -119,6 +121,9 @@ enum SSHConfigParser {
         }
 
         mutating func expandIncludes(_ arguments: [String], origin: SSHConfigOrigin, depth: Int) {
+            var directive = SSHIncludeDirective(arguments: arguments, resolvedPaths: [], origin: origin)
+            defer { includes.append(directive) }
+
             guard let loader else {
                 diagnostics.append(SSHConfigDiagnostic(
                     kind: .includeNotFound(arguments.joined(separator: " ")), origin: origin
@@ -147,6 +152,7 @@ enum SSHConfigParser {
                         diagnostics.append(SSHConfigDiagnostic(kind: .includeNotFound(match), origin: origin))
                         continue
                     }
+                    directive.resolvedPaths.append(match)
                     consume(text: contents, path: match, depth: depth + 1)
                 }
             }

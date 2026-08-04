@@ -161,6 +161,11 @@ struct SSHConfig: Equatable, Sendable {
     var diagnostics: [SSHConfigDiagnostic] = []
     /// Fichiers effectivement lus, dans l'ordre — le principal puis ses `Include`.
     var visitedPaths: [String] = []
+    /// Directives `Include` rencontrées, conservées telles quelles.
+    ///
+    /// Le dépliage suffirait à résoudre les options, mais pas à répondre à la question que se pose
+    /// `SSHConfigWriter` : « le fichier de Termix est-il déjà inclus, et depuis où ? »
+    var includes: [SSHIncludeDirective] = []
 
     /// Mots-clés qui s'accumulent au lieu d'être figés par la première occurrence.
     ///
@@ -257,6 +262,15 @@ struct SSHConfig: Equatable, Sendable {
         }
         return .matches
     }
+}
+
+/// Une ligne `Include`, avec ce qu'elle a effectivement désigné.
+struct SSHIncludeDirective: Equatable, Sendable {
+    /// Arguments écrits par l'utilisateur, avant expansion.
+    var arguments: [String]
+    /// Chemins absolus effectivement lus.
+    var resolvedPaths: [String]
+    var origin: SSHConfigOrigin
 }
 
 /// Un alias trouvé dans un `ssh_config`.
