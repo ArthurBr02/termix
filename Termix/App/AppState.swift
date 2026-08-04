@@ -99,6 +99,19 @@ final class AppState {
         )
     }
 
+    /// Applique une disposition enregistrée à la fenêtre.
+    ///
+    /// Les sessions en cours sont réaffectées aux nouvelles cellules dans l'ordre plutôt que
+    /// coupées : changer de disposition ne doit pas tuer les shells qui tournent.
+    func apply(_ template: GridLayout) {
+        sessions.remap(from: layout.cells.map(\.id), to: template.cells.map(\.id))
+        layout = template
+        zoomedCell = nil
+        focusedCell = template.cells.first?.id
+        bootstrap()
+        if let focusedCell { sessions[focusedCell]?.focus() }
+    }
+
     // MARK: - Focus et zoom
 
     func moveFocus(_ direction: GridDirection) {

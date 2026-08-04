@@ -7,6 +7,7 @@ import SwiftUI
 /// Les commandes agissent sur la fenêtre active via `@FocusedValue`, jamais sur un singleton.
 struct TermixCommands: Commands {
     @FocusedValue(\.appState) private var state
+    @FocusedValue(\.layoutSaveRequest) private var saveLayout
 
     var body: some Commands {
         // macOS fournit déjà « Nouvelle fenêtre » via le WindowGroup ; l'entrée « Nouveau »
@@ -51,6 +52,12 @@ struct TermixCommands: Commands {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             }
             .disabled(state == nil)
+        }
+
+        CommandGroup(after: .saveItem) {
+            Button("Enregistrer la disposition…") { saveLayout?.perform() }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(saveLayout == nil)
         }
 
         CommandGroup(after: .textEditing) {

@@ -26,6 +26,22 @@ final class SessionManager {
         session.terminate()
     }
 
+    /// Réaffecte les sessions d'un jeu de cellules à un autre, dans l'ordre.
+    ///
+    /// Les sessions en trop sont coupées : la nouvelle disposition a moins de cellules que
+    /// l'ancienne, et une session sans cellule serait un shell invisible impossible à fermer.
+    func remap(from previous: [UUID], to next: [UUID]) {
+        var remaining = previous.compactMap { sessions[$0] }
+        let reused = remaining.prefix(next.count)
+        for surplus in remaining.dropFirst(next.count) { surplus.terminate() }
+
+        sessions.removeAll()
+        for (cellID, session) in zip(next, reused) {
+            sessions[cellID] = session
+        }
+        remaining.removeAll()
+    }
+
     /// Coupe toutes les sessions — appelé à la fermeture de la fenêtre.
     func discardAll() {
         for session in sessions.values { session.terminate() }
