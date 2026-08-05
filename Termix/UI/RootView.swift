@@ -12,10 +12,52 @@ struct RootView: View {
 
     @State private var state = AppState()
     @State private var columnVisibility = NavigationSplitViewVisibility.all
-    @State private var isNamingLayout = false
+    @State private var naming: NamingRequest?
     @State private var layoutName = ""
-    @State private var isNamingWorkspace = false
     @State private var workspaceName = ""
+
+    /// Feuilles de la fenêtre, réunies sous un seul modificateur.
+    ///
+    /// Empiler plusieurs `.sheet` sur la même vue ne marche pas : SwiftUI n'en honore qu'une, et
+    /// les feuilles ajoutées ensuite masquent silencieusement les précédentes — c'est ainsi que
+    /// l'enregistrement de disposition avait cessé de répondre quand J3 a posé les siennes.
+    private enum ActiveSheet: Identifiable {
+        case naming(NamingRequest)
+        case shellIntegration(String)
+        case drop(AppState.PendingDrop)
+
+        var id: String {
+            switch self {
+            case let .naming(request): "naming-\(request.rawValue)"
+            case .shellIntegration: "shell-integration"
+            case let .drop(drop): "drop-\(drop.id)"
+            }
+        }
+    }
+
+    enum NamingRequest: String, Identifiable {
+        case layout
+        case workspace
+
+        var id: String { rawValue }
+    }
+
+    private var activeSheet: ActiveSheet? {
+        if let drop = state.pendingDrop { return .drop(drop) }
+        if let name = state.shellIntegrationRequest { return .shellIntegration(name) }
+        if let naming { return .naming(naming) }
+        return nil
+    }
+
+    private func dismissActiveSheet() {
+        if state.pendingDrop != nil {
+            state.pendingDrop = nil
+        } else if state.shellIntegrationRequest != nil {
+            state.dismissShellIntegration()
+        } else {
+            naming = nil
+        }
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -38,45 +80,40 @@ struct RootView: View {
         .focusedSceneValue(\.appState, state)
         .focusedSceneValue(\.layoutSaveRequest, LayoutSaveRequest {
             layoutName = "Disposition \(layouts.layouts.count + 1)"
-            isNamingLayout = true
+            naming = .layout
         })
         .focusedSceneValue(\.workspaceSaveRequest, WorkspaceSaveRequest {
             workspaceName = state.workspace?.name ?? "Workspace \(workspaces.workspaces.count + 1)"
-            isNamingWorkspace = true
+            naming = .workspace
         })
-        .sheet(isPresented: $isNamingLayout) {
-            NameSheet(title: "Enregistrer la disposition", name: $layoutName) { name in
-                Task { await layouts.save(state.layout, named: name) }
-            }
-        }
-        .sheet(
-            isPresented: .init(
-                get: { state.shellIntegrationRequest != nil },
-                set: { if !$0 { state.dismissShellIntegration() } }
-            )
-        ) {
-            ShellIntegrationSheet(
-                hostName: state.shellIntegrationRequest ?? "",
-                insertInPane: { state.insertInFocusedPane($0) }
-            )
-        }
-        // Sans OSC 7, on ne devine pas le répertoire distant : l'utilisateur le nomme.
         .sheet(item: Binding(
-            get: { state.pendingDrop },
-            set: { if $0 == nil { state.pendingDrop = nil } }
-        )) { drop in
-            DropDestinationSheet(drop: drop) { state.confirmPendingDrop($0) }
-        }
-        .sheet(isPresented: $isNamingWorkspace) {
-            NameSheet(title: "Enregistrer le workspace", name: $workspaceName) { name in
-                Task {
-                    // Réenregistrer sous le même nom remplace le workspace ouvert au lieu d'en
-                    // créer un jumeau — c'est ce qu'on attend d'un Cmd+Maj+S répété.
-                    let reused = state.workspace?.name == name ? state.workspace : nil
-                    let captured = state.captureWorkspace(named: name, reusing: reused)
-                    await workspaces.save(captured)
-                    state.adopt(captured)
+            get: { activeSheet },
+            set: { if $0 == nil { dismissActiveSheet() } }
+        )) { sheet in
+            switch sheet {
+            case .naming(.layout):
+                NameSheet(title: "Enregistrer la disposition", name: $layoutName) { name in
+                    Task { await layouts.save(state.layout, named: name) }
                 }
+            case .naming(.workspace):
+                NameSheet(title: "Enregistrer le workspace", name: $workspaceName) { name in
+                    Task {
+                        // Réenregistrer sous le même nom remplace le workspace ouvert au lieu d'en
+                        // créer un jumeau — c'est ce qu'on attend d'un Cmd+Maj+S répété.
+                        let reused = state.workspace?.name == name ? state.workspace : nil
+                        let captured = state.captureWorkspace(named: name, reusing: reused)
+                        await workspaces.save(captured)
+                        state.adopt(captured)
+                    }
+                }
+            case let .shellIntegration(hostName):
+                ShellIntegrationSheet(
+                    hostName: hostName,
+                    insertInPane: { state.insertInFocusedPane($0) }
+                )
+            // Sans OSC 7, on ne devine pas le répertoire distant : l'utilisateur le nomme.
+            case let .drop(drop):
+                DropDestinationSheet(drop: drop) { state.confirmPendingDrop($0) }
             }
         }
         .task(id: workspaceID) {
