@@ -13,8 +13,8 @@ struct TerminalPaneView: View {
     /// Un hôte marqué production reste identifiable en permanence, pas seulement au moment de
     /// taper une commande dangereuse.
     private var isProduction: Bool {
-        guard let alias = session?.kind.sshAlias else { return false }
-        return hosts[alias]?.metadata.isProduction ?? false
+        guard let hostID = session?.kind.target?.hostID else { return false }
+        return hosts[hostID]?.isProduction ?? false
     }
 
     private var borderColor: Color {
@@ -151,7 +151,7 @@ struct TerminalPaneView: View {
             if !hosts.hosts.isEmpty {
                 Menu("Se connecter à…") {
                     ForEach(hosts.hosts) { host in
-                        Button(host.alias) { state.start(.ssh(alias: host.alias), in: cell.id) }
+                        Button(host.name) { state.openHost(host.id, in: cell.id) }
                     }
                 }
                 .menuStyle(.borderlessButton)

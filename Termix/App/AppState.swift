@@ -39,6 +39,13 @@ final class AppState {
     /// remet le compteur de tentatives à zéro.
     private static let successfulConnectionThreshold: TimeInterval = 20
 
+    /// Nombre d'essais avant d'abandonner une connexion **qui n'a jamais abouti**.
+    ///
+    /// Une coupure réseau mérite qu'on insiste : la machine finira par revenir. Une fiche fausse ou
+    /// un serveur qui refuse, non — s'acharner masque l'erreur derrière un défilement sans fin, et
+    /// l'utilisateur a besoin de lire ce que `ssh` a répondu.
+    private static let maximumFailedAttempts = 5
+
     @ObservationIgnored
     private var directoryWatcher: Task<Void, Never>?
     @ObservationIgnored
@@ -76,30 +83,53 @@ final class AppState {
             guard let self, let session, sessions[cellID] === session else { return }
             handleExit(of: cellID, code: code)
         }
-        if let alias = kind.sshAlias {
-            Task { await hosts?.markConnected(alias) }
+        if let target = kind.target {
+            Task { await hosts?.markConnected(target.hostID) }
         }
     }
 
     // MARK: - Hôtes
 
-    /// Ouvre un hôte dans le pane focalisé, en remplaçant ce qui s'y trouve.
-    func openHost(_ alias: String) {
-        guard let cell = focusedCell ?? layout.cells.first?.id else { return }
-        start(.ssh(alias: alias), in: cell)
+    /// Dernière erreur de préparation d'une connexion, à présenter à l'utilisateur.
+    private(set) var lastConnectionError: String?
+
+    /// Ouvre un hôte dans un pane, celui qui a le focus par défaut.
+    func openHost(_ hostID: UUID, in cellID: UUID? = nil) {
+        guard let cell = cellID ?? focusedCell ?? layout.cells.first?.id,
+              let target = resolveTarget(hostID)
+        else { return }
+        start(.ssh(target), in: cell)
         focusSoon(cell)
     }
 
     /// Scinde le pane focalisé et ouvre l'hôte dans la moitié créée.
-    func openHostInNewPane(_ alias: String) {
+    func openHostInNewPane(_ hostID: UUID) {
         guard let cell = focusedCell ?? layout.cells.first?.id,
+              let target = resolveTarget(hostID),
               let result = GridEngine.split(layout, cell: cell, axis: .columns)
         else { return }
         layout = result.layout
         zoomedCell = nil
-        start(.ssh(alias: alias), in: result.newCell)
+        start(.ssh(target), in: result.newCell)
         focusedCell = result.newCell
         focusSoon(result.newCell)
+    }
+
+    /// Construit la cible d'une connexion, ou retient l'erreur pour l'afficher.
+    ///
+    /// Mieux vaut un message explicite qu'un pane qui s'ouvre sur un `ssh` refusant de démarrer :
+    /// une fiche incomplète ou un rebond circulaire se disent en français, pas en code de sortie.
+    private func resolveTarget(_ hostID: UUID) -> SSHTarget? {
+        guard let hosts else { return nil }
+        switch hosts.target(for: hostID) {
+        case let .success(target):
+            lastConnectionError = nil
+            return target
+        case let .failure(error):
+            lastConnectionError = String(describing: error)
+            AppLogger.ssh.error("connexion impossible : \(String(describing: error))")
+            return nil
+        }
     }
 
     /// Donne le focus au terminal une fois AppKit revenu au repos.
@@ -129,12 +159,13 @@ final class AppState {
 
     /// Décide quoi faire quand un processus de pane s'arrête.
     private func handleExit(of cellID: UUID, code: Int32?) {
-        guard let session = sessions[cellID], let alias = session.kind.sshAlias else { return }
+        guard let session = sessions[cellID], let target = session.kind.target else { return }
+        let name = target.displayName
 
         // Sortie propre : l'utilisateur a tapé `exit` ou fermé la session côté serveur. On ne
         // relance pas dans son dos — seule une coupure justifie une reconnexion automatique.
         guard code != 0 else {
-            session.announce("Session \(alias) terminée.")
+            session.announce("Session \(name) terminée.")
             reconnectAttempts[cellID] = nil
             return
         }
@@ -144,10 +175,20 @@ final class AppState {
         if Date().timeIntervalSince(session.startedAt) > Self.successfulConnectionThreshold {
             reconnectAttempts[cellID] = nil
         }
-        scheduleReconnect(cellID: cellID, alias: alias)
+
+        guard (reconnectAttempts[cellID] ?? 0) < Self.maximumFailedAttempts else {
+            session.announce(
+                "\(name) reste injoignable après \(Self.maximumFailedAttempts) tentatives. "
+                    + "Corrigez la fiche, ou relancez avec « Reconnecter maintenant »."
+            )
+            reconnecting.insert(cellID)
+            reconnectAttempts[cellID] = nil
+            return
+        }
+        scheduleReconnect(cellID: cellID, name: name)
     }
 
-    private func scheduleReconnect(cellID: UUID, alias: String) {
+    private func scheduleReconnect(cellID: UUID, name: String) {
         reconnectTasks[cellID]?.cancel()
 
         let attempt = (reconnectAttempts[cellID] ?? 0)
@@ -155,7 +196,7 @@ final class AppState {
         let delay = Self.reconnectDelays[min(attempt, Self.reconnectDelays.count - 1)]
 
         sessions[cellID]?.announce(
-            "Connexion à \(alias) perdue. Nouvelle tentative dans \(Int(delay)) s."
+            "Connexion à \(name) perdue. Nouvelle tentative dans \(Int(delay)) s."
         )
         reconnecting.insert(cellID)
 
@@ -171,8 +212,8 @@ final class AppState {
         reconnectTasks[cellID]?.cancel()
         reconnectTasks[cellID] = nil
         reconnecting.remove(cellID)
-        guard let session = sessions[cellID], let alias = session.kind.sshAlias else { return }
-        session.announce("Reconnexion à \(alias)…")
+        guard let session = sessions[cellID], let target = session.kind.target else { return }
+        session.announce("Reconnexion à \(target.displayName)…")
         session.restart()
     }
 

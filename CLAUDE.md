@@ -1,7 +1,7 @@
 # Termix
 
 App macOS native (Swift/SwiftUI) : plusieurs terminaux dans une grille malléable, gestion d'hôtes
-SSH adossée à `~/.ssh/config`, et navigateur SFTP avec édition distante.
+SSH autonome (sans rapport avec `~/.ssh/config`), et navigateur SFTP avec édition distante.
 
 ## Documents de référence
 
@@ -46,27 +46,28 @@ notarise, agrafe). Le projet est signé ad hoc (`CODE_SIGN_IDENTITY = "-"`) pour
 Termix/
   App/         TermixApp, AppState, WindowController, Commands
   Grid/        GridEngine, GridView, GridDividerView, LayoutThumbnail
-  Terminal/    TerminalPaneView, LocalSession, SSHSession, SessionManager,
-               OSC7Parser, InputBroadcaster, DangerGuard
-  SSH/         SSHConfigParser, SSHConfigWriter, HostStore
+  Terminal/    TerminalPaneView, TerminalSession, SessionManager, TermixTerminalView,
+               ProcessDirectory, OSC7Parser, InputBroadcaster, DangerGuard
+  SSH/         TermixHost, SSHCommandBuilder, HostStore
   SFTP/        SFTPService, FileBrowserView, TransferQueue, RemoteEditSession
   UI/          SidebarView, CommandPalette, HostEditor, WorkspaceEditor, Preferences
   Support/     JSONStore, Keychain, AppLogger
 Tests/
 ```
 
-`GridEngine`, `SSHConfigParser`, `OSC7Parser` et `DangerGuard` sont des **types purs, sans import
+`GridEngine`, `SSHCommandBuilder`, `OSC7Parser` et `DangerGuard` sont des **types purs, sans import
 SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement — ne pas y faire fuiter d'UI.
 
 ## Règles non négociables
 
-1. **`~/.ssh/config` de l'utilisateur n'est jamais réécrit.** Termix écrit exclusivement dans
-   `~/.ssh/config.d/termix.conf`, et n'ajoute au plus qu'une ligne `Include` en tête du fichier
-   principal, après copie horodatée. Aucune réécriture globale, aucune reformulation, aucun tri.
+1. **`~/.ssh/config` n'est ni lu ni écrit.** Les hôtes de Termix sont un concept à part, rangé dans
+   `hosts.json`. La connexion passe les options en clair sur la ligne de commande de `ssh`.
+   Corollaire : toute valeur de fiche finissant dans cette ligne de commande est validée par
+   `SSHCommandBuilder` — une valeur commençant par `-` serait relue par `ssh` comme une option.
 2. **Aucun secret hors Keychain.** Passphrases et mots de passe ne transitent pas par les JSON, les
    logs, ni les messages d'erreur.
 3. **Pas d'entitlement `app-sandbox`.** La distribution est Developer ID ; le sandbox casserait
-   l'accès à `~/.ssh` et à `ssh-agent`.
+   l'accès aux clés SSH, au socket ssh-agent et au `fork/exec` du PTY.
 4. **Les invariants de grille sont vérifiés après chaque mutation.** Toute opération de `GridEngine`
    passe par `validate` en tests : pas de recouvrement, couverture totale, fractions sommant à 1.
 5. **Pas de nouvelle dépendance** sans l'avoir justifiée dans `progress.md`.

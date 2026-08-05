@@ -1,16 +1,16 @@
 # Termix
 
 Application macOS native pour administrer plusieurs serveurs en parallèle : des terminaux dans une
-grille malléable et enregistrable, une gestion d'hôtes SSH adossée à `~/.ssh/config`, et un
-navigateur SFTP avec édition distante.
+grille malléable et enregistrable, une gestion d'hôtes SSH autonome, et un navigateur SFTP avec
+édition distante.
 
 L'objectif tient en une phrase : **ouvrir un workspace enregistré doit remettre en place, en un
 clic, la grille et les sessions** — sans repayer à chaque fois le coût d'ouvrir N terminaux, de se
 reconnecter à N machines et de se replacer dans les bons répertoires.
 
 > État : **jalon J2 en cours**. L'app est utilisable au quotidien : terminaux locaux et sessions SSH
-> dans une grille malléable, hôtes lus depuis `~/.ssh/config`, reconnexion automatique. Les
-> workspaces et le SFTP restent à faire (voir [Feuille de route](#feuille-de-route)).
+> dans une grille malléable, hôtes gérés par Termix, reconnexion automatique. Les workspaces et le
+> SFTP restent à faire (voir [Feuille de route](#feuille-de-route)).
 
 ---
 
@@ -109,13 +109,12 @@ Termix/
                GridDividerView, LayoutStore, LayoutThumbnail
   Terminal/    TerminalPaneView, TerminalSession, SessionManager,
                TermixTerminalView, ProcessDirectory, OSC7Parser
-  SSH/         SSHConfig, SSHConfigParser, SSHConfigWriter,
-               ManagedHost, HostStore
+  SSH/         TermixHost, SSHCommandBuilder, HostStore
   SFTP/        (J3)
   UI/          RootView, SidebarView, HostEditor
   Support/     JSONStore, AppLogger
 TermixTests/   GridEngineTests, GridGeometryTests, OSC7ParserTests,
-               JSONStoreTests, SSHConfigParserTests, SSHConfigWriterTests
+               JSONStoreTests, SSHCommandBuilderTests
 ```
 
 Le projet utilise les **groupes synchronisés** d'Xcode 16+ : tout fichier déposé dans `Termix/` ou
@@ -130,7 +129,7 @@ points : une disposition doit survivre à un changement d'écran.
 **`GridEngine` est un type pur**, sans `import SwiftUI` ni `AppKit`. C'est ce qui permet d'éprouver
 ses invariants — aucun recouvrement, couverture totale, fractions sommant à 1, aucune frontière de
 piste inutilisée — sur des séquences d'opérations aléatoires plutôt que de constater les bugs à
-l'écran. Même règle pour `OSC7Parser`, et plus tard `SSHConfigParser` et `DangerGuard`.
+l'écran. Même règle pour `OSC7Parser`, `SSHCommandBuilder`, et plus tard `DangerGuard`.
 
 **La `NSView` de SwiftTerm appartient à la session, pas à la vue SwiftUI.** SwiftUI reconstruit son
 arbre à chaque mutation d'état ; créer le terminal dans `makeNSView` tuerait le shell à chaque
@@ -139,21 +138,29 @@ affichage.
 **Le répertoire courant local est lu dans le noyau** (`proc_pidinfo`), pas via OSC 7. macOS ne
 charge son intégration shell que depuis `/etc/zshrc_$TERM_PROGRAM`, donc uniquement sous
 Terminal.app ; lire le noyau est exact, marche avec n'importe quel shell, et évite de mentir sur
-`TERM_PROGRAM`. L'OSC 7 reste indispensable pour les hôtes distants (J2) — d'où `OSC7Parser`, déjà
-écrit et testé.
+`TERM_PROGRAM`. L'OSC 7 reste indispensable pour les hôtes distants, où le noyau local ne peut rien
+dire — d'où `OSC7Parser`, déjà écrit et testé.
 
-**Les sessions terminal SSH passeront par `/usr/bin/ssh`**, jamais par Citadel : compatibilité
-totale dès le premier jour avec `~/.ssh/config`, `ProxyJump`, ssh-agent, FIDO et la 2FA. Citadel ne
-sert qu'au SFTP.
+**Les hôtes de Termix n'ont rien à voir avec `~/.ssh/config`.** Ce fichier n'est ni lu ni écrit :
+les deux concepts sont dissociés. Une fiche d'hôte porte tout ce qu'il faut pour se connecter, et
+Termix passe ces options en clair sur la ligne de commande de `ssh`. Contrepartie assumée : un hôte
+créé dans Termix n'existe qu'ici, `ssh mon-hôte` depuis un autre terminal ne le connaît pas.
+
+**Les sessions terminal SSH passent par `/usr/bin/ssh`**, jamais par Citadel : ssh-agent, FIDO et la
+2FA fonctionnent dès le premier jour, et tes réglages globaux de `ssh_config` continuent de
+s'appliquer comme pour n'importe quel `ssh`. Citadel ne sert qu'au SFTP.
+
+**`SSHCommandBuilder` est un type pur, et c'est là que se joue la sûreté.** Termix n'utilise aucun
+shell, donc pas d'injection de commande possible ; le risque réel est l'injection *d'argument* —
+une valeur commençant par `-` que `ssh` relirait comme une option. D'où la validation stricte de
+l'adresse et de l'utilisateur, et le `--` avant la destination.
 
 ### Règles non négociables
 
-1. **`~/.ssh/config` n'est jamais réécrit.** Termix écrira exclusivement dans
-   `~/.ssh/config.d/termix.conf`, et ajoutera au plus une ligne `Include` en tête du fichier
-   principal, après copie horodatée.
+1. **`~/.ssh/config` n'est ni lu ni écrit.** Les hôtes de Termix sont un concept séparé.
 2. **Aucun secret hors Keychain.** Ni dans les JSON, ni dans les logs, ni dans les messages
    d'erreur.
-3. **Pas d'entitlement `app-sandbox`.** Le sandbox casserait l'accès à `~/.ssh`, au socket
+3. **Pas d'entitlement `app-sandbox`.** Le sandbox casserait l'accès aux clés SSH, au socket
    ssh-agent et au `fork/exec` du PTY. La distribution passe donc par Developer ID, jamais par le
    Mac App Store.
 4. **Les invariants de grille sont vérifiés après chaque mutation** dans les tests.
@@ -167,11 +174,8 @@ Tout est rangé dans `~/Library/Application Support/Termix/`, en JSON lisible et
 | Fichier | Contenu |
 |---|---|
 | `layouts.json` | Dispositions enregistrées |
-| `workspaces.json` | Disposition + contenu de chaque cellule *(J2)* |
-| `hosts-meta.json` | Métadonnées d'hôtes : couleur, tag production, dernier accès *(J2)* |
-
-Les données de connexion (hostname, user, port, `IdentityFile`, `ProxyJump`) restent dans
-`ssh_config` et n'y sont jamais dupliquées.
+| `hosts.json` | Hôtes SSH : adresse, utilisateur, port, clé, rebond, options, tag production |
+| `workspaces.json` | Disposition + contenu de chaque cellule *(à venir)* |
 
 Chaque document porte un `schemaVersion`. Un fichier écrit par une version plus récente de Termix
 est **refusé et laissé intact** plutôt que réécrit par-dessus, et un fichier illisible n'empêche pas
@@ -185,7 +189,7 @@ l'app de servir de terminal.
 |---|---|---|
 | **J0** | Projet, dépendances, signature, spikes OSC 7 et onglets natifs | ✅ |
 | **J1** | Grille, terminaux locaux, dispositions enregistrées | ✅ |
-| **J2** | `ssh_config`, hôtes, sessions SSH, workspaces, reconnexion | 🚧 |
+| **J2** | Hôtes, sessions SSH, reconnexion, workspaces | 🚧 |
 | **J3** | SFTP, transferts, drag & drop, édition distante | ⏳ |
 | **J4** | Broadcast d'entrée, garde-fou production, palette de commandes, snippets | ⏳ |
 
@@ -193,7 +197,8 @@ Reporté après la v1 : option « coucher sous tmux » par hôte, tmux control-m
 monitoring d'hôte, journalisation de session, FTPS.
 
 Les décisions d'architecture et le journal des écarts vivent dans `specs/PLAN_INITIAL.md` et
-`specs/progress.md` (non versionnés).
+`specs/progress.md` (non versionnés). L'écart le plus important à ce jour : les hôtes devaient
+initialement s'adosser à `~/.ssh/config` ; ils en sont désormais totalement dissociés.
 
 ---
 

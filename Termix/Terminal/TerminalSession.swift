@@ -3,14 +3,13 @@ import Foundation
 import SwiftTerm
 
 /// Ce qu'un pane exécute.
-enum PaneKind: Equatable, Hashable, Sendable, Codable {
+enum PaneKind: Equatable, Hashable, Sendable {
     case localShell
-    /// Session SSH vers un alias de `ssh_config`. C'est bien l'alias qu'on retient, pas l'hôte
-    /// résolu : `/usr/bin/ssh` refera la résolution lui-même, et elle peut changer entre-temps.
-    case ssh(alias: String)
+    /// Session SSH vers un hôte de Termix, avec sa ligne de commande déjà construite.
+    case ssh(SSHTarget)
 
-    var sshAlias: String? {
-        if case let .ssh(alias) = self { return alias }
+    var target: SSHTarget? {
+        if case let .ssh(target) = self { return target }
         return nil
     }
 }
@@ -62,9 +61,9 @@ final class TerminalSession: Identifiable {
             if let path = workingDirectory ?? reportedDirectory?.path { return Self.abbreviate(path) }
             if let reportedTitle, !reportedTitle.isEmpty { return reportedTitle }
             return "shell"
-        case let .ssh(alias):
-            guard let path = reportedDirectory?.path else { return alias }
-            return "\(alias) : \(Self.abbreviate(path))"
+        case let .ssh(target):
+            guard let path = reportedDirectory?.path else { return target.displayName }
+            return "\(target.displayName) : \(Self.abbreviate(path))"
         }
     }
 
@@ -76,7 +75,7 @@ final class TerminalSession: Identifiable {
         }
     }
 
-    var isRemote: Bool { kind.sshAlias != nil }
+    var isRemote: Bool { kind.target != nil }
 
     @ObservationIgnored
     private var wantsFocus = false
@@ -113,13 +112,15 @@ final class TerminalSession: Identifiable {
                 currentDirectory: startDirectory ?? home
             )
 
-        case let .ssh(alias):
-            // `/usr/bin/ssh` et pas une bibliothèque : compatibilité totale dès le premier jour
-            // avec ~/.ssh/config, ProxyJump, ssh-agent, FIDO et la 2FA. `-tt` force l'allocation
-            // d'un pseudo-terminal, même quand ssh ne croit pas parler à un terminal.
+        case let .ssh(target):
+            // `/usr/bin/ssh` et pas une bibliothèque : ssh-agent, FIDO et 2FA fonctionnent dès le
+            // premier jour. Les options viennent de la fiche d'hôte, passées en clair sur la ligne
+            // de commande — Termix ne déclare rien dans `~/.ssh/config` et n'a pas d'alias à y
+            // faire résoudre. Les réglages globaux de l'utilisateur (agent, chiffrements,
+            // keepalive) continuent de s'appliquer comme pour n'importe quel `ssh`.
             view.startProcess(
-                executable: "/usr/bin/ssh",
-                args: ["-tt", alias],
+                executable: SSHCommandBuilder.executable,
+                args: target.arguments,
                 environment: Self.environment(),
                 execName: nil,
                 currentDirectory: home

@@ -1,195 +1,111 @@
 import Foundation
 
-/// Métadonnées propres à Termix, indexées par alias `ssh_config`.
+/// Les hôtes SSH de Termix.
 ///
-/// Rien de ce qui sert à se connecter n'est ici : hostname, user, port, `IdentityFile` et
-/// `ProxyJump` restent dans le `ssh_config`, jamais dupliqués. Ce fichier ne porte que ce
-/// qu'OpenSSH ne sait pas exprimer.
-struct HostMetadata: Codable, Equatable, Sendable {
-    var colorName: String?
-    var symbolName: String?
-    /// Marque « production » : bordure rouge, et confirmations renforcées en J4.
-    var isProduction: Bool = false
-    var lastConnected: Date?
-    var note: String?
-}
-
-struct HostsMetaDocument: StoredDocument {
-    static let filename = "hosts-meta.json"
-    static let currentSchemaVersion = 1
-
-    var schemaVersion: Int = Self.currentSchemaVersion
-    var hosts: [String: HostMetadata] = [:]
-}
-
-/// Un hôte tel que l'interface le voit : la config résolue, plus ce que Termix y ajoute.
-struct SSHHost: Identifiable, Equatable, Sendable {
-    var alias: String
-    var resolved: ResolvedSSHHost
-    var metadata: HostMetadata
-    /// Vrai si l'hôte est déclaré dans `termix.conf`, donc modifiable par Termix.
-    var isManaged: Bool
-    /// Où il est déclaré, pour l'afficher quand Termix ne peut pas le modifier.
-    var origin: SSHConfigOrigin
-
-    var id: String { alias }
-
-    var subtitle: String {
-        var parts: [String] = []
-        if let user = resolved.user { parts.append(user) }
-        parts.append(resolved.effectiveHostName)
-        if let port = resolved.port, port != 22 { parts.append("port \(port)") }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// Lit et analyse `~/.ssh/config` hors du thread principal.
-///
-/// `actor` : la lecture disque et l'analyse d'une configuration à `Include` multiples n'ont rien à
-/// faire dans l'interface.
-actor SSHConfigReader {
-    private let path: String
-    private let loader: SSHConfigFileLoader
-    private let sshDirectory: String
-
-    init(sshDirectory: String? = nil, loader: SSHConfigFileLoader = FileSystemSSHConfigLoader()) {
-        let directory = sshDirectory
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".ssh").path
-        self.sshDirectory = directory
-        path = "\(directory)/config"
-        self.loader = loader
-    }
-
-    /// Renvoie une configuration vide si le fichier n'existe pas — cas d'une machine neuve.
-    func read() -> SSHConfig {
-        guard let text = loader.contents(atPath: path) else { return SSHConfig() }
-        return SSHConfigParser.parse(text: text, path: path, loader: loader, includeBase: sshDirectory)
-    }
-}
-
-/// Les hôtes SSH connus, fusion du `ssh_config` de l'utilisateur et des métadonnées de Termix.
+/// Magasin autonome, sans aucun lien avec `~/.ssh/config` : Termix ne lit ni n'écrit ce fichier.
+/// Tout vit dans `hosts.json`, au même endroit et au même format que les dispositions.
 @MainActor
 @Observable
 final class HostStore {
-    private(set) var hosts: [SSHHost] = []
-    private(set) var diagnostics: [SSHConfigDiagnostic] = []
-    /// Dernière erreur d'écriture, à présenter à l'utilisateur.
+    private(set) var hosts: [TermixHost] = []
+    /// Dernière erreur de lecture ou d'écriture, à présenter à l'utilisateur.
     private(set) var lastError: String?
-    /// Renseigné après un enregistrement, pour prévenir que `~/.ssh/config` a été touché.
-    private(set) var lastIncludeStatus: SSHIncludeStatus?
 
-    @ObservationIgnored private let reader: SSHConfigReader
-    @ObservationIgnored private let writer: SSHConfigWriter
     @ObservationIgnored private let store: JSONStore
-    @ObservationIgnored private var metadata: [String: HostMetadata] = [:]
-    @ObservationIgnored private let localUser: String
 
-    init(
-        reader: SSHConfigReader = SSHConfigReader(),
-        writer: SSHConfigWriter = SSHConfigWriter(),
-        store: JSONStore = JSONStore(),
-        localUser: String = NSUserName()
-    ) {
-        self.reader = reader
-        self.writer = writer
+    init(store: JSONStore = JSONStore()) {
         self.store = store
-        self.localUser = localUser
     }
 
-    subscript(alias: String) -> SSHHost? {
-        hosts.first { $0.alias == alias }
+    subscript(id: UUID) -> TermixHost? {
+        hosts.first { $0.id == id }
     }
-
-    var managedHosts: [SSHHost] { hosts.filter(\.isManaged) }
 
     func load() async {
         do {
-            metadata = try await store.load(HostsMetaDocument.self)?.hosts ?? [:]
+            hosts = try await store.load(HostsDocument.self)?.hosts ?? []
+            lastError = nil
         } catch {
-            metadata = [:]
-            AppLogger.ssh.error("lecture de hosts-meta.json : \(String(describing: error))")
-        }
-
-        let config = await reader.read()
-        let managedPath = await writer.managedFilePath
-        diagnostics = config.diagnostics
-
-        hosts = config.declaredHosts.map { declared in
-            SSHHost(
-                alias: declared.alias,
-                resolved: config.resolve(alias: declared.alias, localUser: localUser),
-                metadata: metadata[declared.alias] ?? HostMetadata(),
-                isManaged: declared.origin.path == managedPath,
-                origin: declared.origin
-            )
+            // Un fichier illisible ne doit pas empêcher l'app de servir de terminal : on signale,
+            // et surtout on ne réécrit jamais par-dessus.
+            hosts = []
+            lastError = String(describing: error)
+            AppLogger.ssh.error("lecture de hosts.json : \(String(describing: error))")
         }
     }
 
-    // MARK: - Écriture
+    /// Crée ou remplace un hôte, puis enregistre.
+    func save(_ host: TermixHost) async {
+        if let index = hosts.firstIndex(where: { $0.id == host.id }) {
+            hosts[index] = host
+        } else {
+            hosts.append(host)
+        }
+        sort()
+        await persist()
+    }
 
-    /// Crée ou remplace un hôte géré par Termix, puis recharge.
-    func save(_ host: ManagedHost) async {
-        await mutateManagedHosts { current in
-            var updated = current.filter { $0.alias.lowercased() != host.alias.lowercased() }
-            updated.append(host)
-            return updated.sorted { $0.alias.localizedStandardCompare($1.alias) == .orderedAscending }
+    func delete(_ id: UUID) async {
+        hosts.removeAll { $0.id == id }
+        // Un rebond qui pointait vers l'hôte supprimé rendrait ses hôtes injoignables avec une
+        // erreur obscure ; on préfère le retirer et le dire dans la fiche.
+        for index in hosts.indices where hosts[index].proxyJumpID == id {
+            hosts[index].proxyJumpID = nil
+        }
+        await persist()
+    }
+
+    func markConnected(_ id: UUID) async {
+        guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
+        hosts[index].lastConnected = Date()
+        await persist()
+    }
+
+    func setProduction(_ isProduction: Bool, for id: UUID) async {
+        guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
+        hosts[index].isProduction = isProduction
+        await persist()
+    }
+
+    /// Hôtes pouvant servir de rebond à `host` : tous les autres, moins ceux qui créeraient un
+    /// cycle en passant par lui.
+    func possibleJumpHosts(for host: TermixHost) -> [TermixHost] {
+        hosts.filter { candidate in
+            candidate.id != host.id && !chain(from: candidate.id).contains(host.id)
         }
     }
 
-    /// Supprime un hôte géré. Un hôte déclaré ailleurs n'est jamais touché.
-    func delete(alias: String) async {
-        guard self[alias]?.isManaged == true else {
-            lastError = "« \(alias) » n'est pas géré par Termix : son fichier n'est pas modifié."
-            return
+    private func chain(from start: UUID) -> Set<UUID> {
+        var visited: Set<UUID> = []
+        var next: UUID? = start
+        while let identifier = next, visited.insert(identifier).inserted {
+            next = self[identifier]?.proxyJumpID
         }
-        await mutateManagedHosts { current in
-            current.filter { $0.alias.lowercased() != alias.lowercased() }
-        }
+        return visited
     }
 
-    private func mutateManagedHosts(_ transform: ([ManagedHost]) -> [ManagedHost]) async {
+    /// Prépare une session vers un hôte, ou explique pourquoi elle est impossible.
+    func target(for id: UUID) -> Result<SSHTarget, SSHCommandBuilder.BuildError> {
+        guard let host = self[id] else { return .failure(.unknownProxyJump) }
         do {
-            let current = try await writer.readManagedHosts()
-            try await writer.write(hosts: transform(current))
-            // Après l'écriture, jamais avant : un `Include config.d/*` déjà en place ne peut
-            // désigner termix.conf que si le fichier existe sur le disque.
-            lastIncludeStatus = try await writer.ensureIncludeLine()
+            let arguments = try SSHCommandBuilder.arguments(for: host) { self[$0] }
+            return .success(SSHTarget(hostID: id, displayName: host.name, arguments: arguments))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func sort() {
+        hosts.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func persist() async {
+        do {
+            try await store.save(HostsDocument(hosts: hosts))
             lastError = nil
         } catch {
             lastError = String(describing: error)
-            AppLogger.ssh.error("écriture de termix.conf : \(String(describing: error))")
-        }
-        await load()
-    }
-
-    /// Version éditable d'un hôte géré ; `nil` s'il est déclaré ailleurs.
-    func editableHost(alias: String) async -> ManagedHost? {
-        guard let hosts = try? await writer.readManagedHosts() else { return nil }
-        return hosts.first { $0.alias.lowercased() == alias.lowercased() }
-    }
-
-    // MARK: - Métadonnées
-
-    func update(_ update: (inout HostMetadata) -> Void, for alias: String) async {
-        var entry = metadata[alias] ?? HostMetadata()
-        update(&entry)
-        metadata[alias] = entry
-        if let index = hosts.firstIndex(where: { $0.alias == alias }) {
-            hosts[index].metadata = entry
-        }
-        await persistMetadata()
-    }
-
-    func markConnected(_ alias: String) async {
-        await update({ $0.lastConnected = Date() }, for: alias)
-    }
-
-    private func persistMetadata() async {
-        do {
-            try await store.save(HostsMetaDocument(hosts: metadata))
-        } catch {
-            lastError = String(describing: error)
-            AppLogger.ssh.error("écriture de hosts-meta.json : \(String(describing: error))")
+            AppLogger.ssh.error("écriture de hosts.json : \(String(describing: error))")
         }
     }
 }
