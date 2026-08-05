@@ -10,6 +10,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 add_library(termix_core
     support/Result.cpp
     terminal/Osc7Parser.cpp
+    terminal/TypedLine.cpp
 )
 
 target_include_directories(termix_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
