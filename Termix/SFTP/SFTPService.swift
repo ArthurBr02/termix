@@ -1,0 +1,395 @@
+import Citadel
+import Crypto
+import Foundation
+import NIOCore
+import NIOSSH
+
+/// Accès SFTP à un hôte, par Citadel — spike tranché le 2026-08-05.
+///
+/// Une connexion par service, ouverte à la première opération et gardée ensuite : ré-authentifier à
+/// chaque listage serait insupportable sur une clé à passphrase.
+///
+/// Ce que Citadel ne sait pas faire, le service le dit au lieu de le découvrir en échouant : clé
+/// tenue par l'agent ou une YubiKey, clé ECDSA, `ProxyCommand`.
+actor SFTPService {
+    struct Entry: Sendable, Hashable, Identifiable {
+        var name: String
+        var path: String
+        var size: UInt64
+        /// Mode complet, type de fichier compris, tel que le rend le serveur.
+        var permissions: UInt32
+        var modified: Date?
+
+        var id: String { path }
+        var isDirectory: Bool { permissions & UInt32(S_IFMT) == UInt32(S_IFDIR) }
+        var isSymlink: Bool { permissions & UInt32(S_IFMT) == UInt32(S_IFLNK) }
+        var isHidden: Bool { name.hasPrefix(".") }
+    }
+
+    enum ServiceError: Error, Equatable, CustomStringConvertible {
+        case noKeyFile([String])
+        case unreadableKey(String)
+        case passphraseRequired(keyPath: String)
+        case proxyCommandUnsupported
+        case unknownHost(String)
+        case connection(String)
+        case operation(String)
+
+        var description: String {
+            switch self {
+            case .noKeyFile:
+                "aucune clé privée lisible pour cet hôte : le SFTP a besoin d'un fichier de clé, "
+                    + "l'agent et les clés matérielles ne lui suffisent pas"
+            case let .unreadableKey(reason):
+                "clé inutilisable pour le SFTP : \(reason)"
+            case .passphraseRequired:
+                "cette clé est protégée par une passphrase"
+            case .proxyCommandUnsupported:
+                "cet hôte se joint par un ProxyCommand, que le SFTP ne sait pas emprunter"
+            case let .unknownHost(name):
+                "la clé de « \(name) » n'est pas dans known_hosts : ouvrez d'abord une session "
+                    + "terminal vers cet hôte"
+            case let .connection(reason):
+                "connexion SFTP impossible : \(reason)"
+            case let .operation(reason):
+                reason
+            }
+        }
+    }
+
+    let host: TermixHost
+    private let resolve: @Sendable (UUID) -> TermixHost?
+    private let home: String
+
+    /// `SFTPClient` est `Sendable`, pas `SSHClient` : ce dernier ne sort jamais de la tâche qui le
+    /// crée, laquelle vit tant que le flux de maintien n'est pas fermé.
+    private var sftp: SFTPClient?
+    private var owner: Task<Void, Never>?
+    private var keepAlive: AsyncStream<Never>.Continuation?
+
+    /// - Parameter resolve: donne un hôte par identifiant, pour suivre la chaîne de rebonds — même
+    ///   contrat que `SSHCommandBuilder`.
+    init(
+        host: TermixHost,
+        home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        resolve: @escaping @Sendable (UUID) -> TermixHost?
+    ) {
+        self.host = host
+        self.home = home
+        self.resolve = resolve
+    }
+
+    // MARK: - Opérations
+
+    func realPath(_ path: String) async throws(ServiceError) -> String {
+        let sftp = try await connected()
+        do {
+            return try await sftp.getRealPath(atPath: path)
+        } catch {
+            throw .operation("chemin introuvable : \(path)")
+        }
+    }
+
+    func listDirectory(_ path: String) async throws(ServiceError) -> [Entry] {
+        let sftp = try await connected()
+        let listings: [SFTPMessage.Name]
+        do {
+            listings = try await sftp.listDirectory(atPath: path)
+        } catch {
+            throw .operation("« \(path) » : \(readable(error))")
+        }
+
+        let directory = path.hasSuffix("/") ? String(path.dropLast()) : path
+        return listings
+            .flatMap(\.components)
+            .filter { $0.filename != "." && $0.filename != ".." }
+            .map { component in
+                Entry(
+                    name: component.filename,
+                    path: "\(directory)/\(component.filename)",
+                    size: component.attributes.size ?? 0,
+                    permissions: component.attributes.permissions ?? 0,
+                    modified: component.attributes.accessModificationTime?.modificationTime
+                )
+            }
+            .sorted { left, right in
+                left.isDirectory == right.isDirectory
+                    ? left.name.localizedStandardCompare(right.name) == .orderedAscending
+                    : left.isDirectory
+            }
+    }
+
+    func read(_ path: String) async throws(ServiceError) -> Data {
+        let sftp = try await connected()
+        do {
+            return try await sftp.withFile(filePath: path, flags: .read) { file in
+                var buffer = try await file.readAll()
+                return buffer.readData(length: buffer.readableBytes) ?? Data()
+            }
+        } catch {
+            throw .operation("lecture de « \(path) » : \(readable(error))")
+        }
+    }
+
+    func write(_ data: Data, to path: String) async throws(ServiceError) {
+        let sftp = try await connected()
+        do {
+            try await sftp.withFile(
+                filePath: path, flags: [.write, .create, .truncate]
+            ) { file in
+                try await file.write(ByteBuffer(data: data))
+            }
+        } catch {
+            throw .operation("écriture de « \(path) » : \(readable(error))")
+        }
+    }
+
+    func createDirectory(_ path: String) async throws(ServiceError) {
+        let sftp = try await connected()
+        do {
+            try await sftp.createDirectory(atPath: path)
+        } catch {
+            throw .operation("création de « \(path) » : \(readable(error))")
+        }
+    }
+
+    func rename(from: String, to: String) async throws(ServiceError) {
+        let sftp = try await connected()
+        do {
+            try await sftp.rename(at: from, to: to)
+        } catch {
+            throw .operation("renommage de « \(from) » : \(readable(error))")
+        }
+    }
+
+    func remove(_ entry: Entry) async throws(ServiceError) {
+        let sftp = try await connected()
+        do {
+            if entry.isDirectory {
+                try await sftp.rmdir(at: entry.path)
+            } else {
+                try await sftp.remove(at: entry.path)
+            }
+        } catch {
+            throw .operation("suppression de « \(entry.path) » : \(readable(error))")
+        }
+    }
+
+    func setPermissions(_ mode: UInt32, at path: String) async throws(ServiceError) {
+        let sftp = try await connected()
+        var attributes = SFTPFileAttributes()
+        attributes.permissions = mode
+        do {
+            try await sftp.setAttributes(at: path, to: attributes)
+        } catch {
+            throw .operation("droits de « \(path) » : \(readable(error))")
+        }
+    }
+
+    func disconnect() {
+        keepAlive?.finish()
+        keepAlive = nil
+        owner = nil
+        sftp = nil
+    }
+
+    // MARK: - Connexion
+
+    private func connected() async throws(ServiceError) -> SFTPClient {
+        if let sftp, sftp.isActive { return sftp }
+        disconnect()
+
+        var chain = try jumpChain()
+        chain.append(host)
+        var route: [SSHClientSettings] = []
+        for hop in chain {
+            route.append(try await settings(for: hop))
+        }
+
+        let (lifetime, keepAlive) = AsyncStream<Never>.makeStream()
+        let opened: Result<SFTPClient, ConnectionFailure> = await withCheckedContinuation { start in
+            owner = Task {
+                var client: SSHClient?
+                do {
+                    for settings in route {
+                        client = if let previous = client {
+                            try await previous.jump(to: settings)
+                        } else {
+                            try await SSHClient.connect(to: settings)
+                        }
+                    }
+                    guard let client else { throw ConnectionFailure(reason: "aucun hôte à joindre") }
+                    let sftp = try await client.openSFTP()
+                    start.resume(returning: .success(sftp))
+
+                    for await _ in lifetime {}
+                    try? await sftp.close()
+                } catch {
+                    start.resume(returning: .failure(ConnectionFailure(reason: readable(error))))
+                }
+                try? await client?.close()
+            }
+        }
+
+        switch opened {
+        case let .success(sftp):
+            self.sftp = sftp
+            self.keepAlive = keepAlive
+            return sftp
+        case let .failure(failure):
+            keepAlive.finish()
+            owner = nil
+            throw .connection(failure.reason)
+        }
+    }
+
+    private struct ConnectionFailure: Error, Sendable {
+        var reason: String
+    }
+
+    /// Rebonds dans l'ordre de traversée, comme le `-J` de `SSHCommandBuilder`.
+    private func jumpChain() throws(ServiceError) -> [TermixHost] {
+        var chain: [TermixHost] = []
+        var visited: Set<UUID> = [host.id]
+        var next = host.proxyJumpID
+
+        while let identifier = next {
+            guard let hop = resolve(identifier) else {
+                throw .connection("l'hôte de rebond n'existe plus")
+            }
+            guard visited.insert(identifier).inserted,
+                  chain.count < SSHCommandBuilder.maximumJumpDepth
+            else { throw .connection("les rebonds tournent en rond") }
+            chain.append(hop)
+            next = hop.proxyJumpID
+        }
+        return chain
+    }
+
+    private func settings(for hop: TermixHost) async throws(ServiceError) -> SSHClientSettings {
+        if hop.extraOptions.contains(where: {
+            $0.lowercased().hasPrefix("proxycommand")
+        }) {
+            throw .proxyCommandUnsupported
+        }
+
+        let port = hop.port ?? 22
+        let credential = try credential(for: hop)
+        let keys: [String]
+        do {
+            keys = try await KnownHosts.keys(host: hop.hostName, port: port)
+        } catch {
+            throw switch error {
+            case let .unknownHost(name): ServiceError.unknownHost(name)
+            case let .lookupFailed(reason): ServiceError.connection(reason)
+            }
+        }
+
+        let trusted = keys.compactMap { try? NIOSSHPublicKey(openSSHPublicKey: $0) }
+        guard !trusted.isEmpty else {
+            throw .unknownHost(KnownHosts.lookupName(host: hop.hostName, port: port))
+        }
+
+        return SSHClientSettings(
+            host: hop.hostName,
+            port: port,
+            authenticationMethod: { credential.method() },
+            hostKeyValidator: .trustedKeys(Set(trusted))
+        )
+    }
+
+    /// Ingrédients d'authentification, tous `Sendable` : `SSHAuthenticationMethod` ne l'est pas, et
+    /// `SSHClientSettings` veut une fermeture `@Sendable`. La clé est donc relue au moment de la
+    /// connexion, à partir d'un texte déjà validé ici.
+    private enum Credential: Sendable {
+        case ed25519(user: String, key: String, passphrase: String?)
+        case rsa(user: String, key: String, passphrase: String?)
+
+        func method() -> SSHAuthenticationMethod {
+            let decryptionKey = passphrase.map { Data($0.utf8) }
+            switch self {
+            case let .ed25519(user, key, _):
+                if let privateKey = try? Curve25519.Signing.PrivateKey(
+                    sshEd25519: key, decryptionKey: decryptionKey
+                ) {
+                    return .ed25519(username: user, privateKey: privateKey)
+                }
+            case let .rsa(user, key, _):
+                if let privateKey = try? Insecure.RSA.PrivateKey(
+                    sshRsa: key, decryptionKey: decryptionKey
+                ) {
+                    return .rsa(username: user, privateKey: privateKey)
+                }
+            }
+            // Inatteignable : le même texte vient d'être relu avec succès par `credential(for:)`.
+            // Le repli échoue côté serveur plutôt que de tenter autre chose dans le dos.
+            return .passwordBased(username: user, password: "")
+        }
+
+        private var user: String {
+            switch self {
+            case let .ed25519(user, _, _), let .rsa(user, _, _): user
+            }
+        }
+
+        private var passphrase: String? {
+            switch self {
+            case let .ed25519(_, _, passphrase), let .rsa(_, _, passphrase): passphrase
+            }
+        }
+    }
+
+    private func credential(for hop: TermixHost) throws(ServiceError) -> Credential {
+        let candidates = PrivateKeyFile.candidates(for: hop, home: home)
+        guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }),
+              let text = try? String(contentsOfFile: path, encoding: .utf8)
+        else { throw .noKeyFile(candidates) }
+
+        let description: PrivateKeyFile.Description
+        do {
+            description = try PrivateKeyFile.describe(text)
+        } catch {
+            throw .unreadableKey(String(describing: error))
+        }
+
+        var passphrase: String?
+        if description.isEncrypted {
+            passphrase = try? Keychain.secret(for: Keychain.passphraseAccount(forKeyAt: path))
+            guard passphrase != nil else { throw .passphraseRequired(keyPath: path) }
+        }
+
+        let user = hop.user ?? NSUserName()
+        let decryptionKey = passphrase.map { Data($0.utf8) }
+        do {
+            switch description.type {
+            case .ed25519:
+                _ = try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: decryptionKey)
+                return .ed25519(user: user, key: text, passphrase: passphrase)
+            case .rsa:
+                _ = try Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: decryptionKey)
+                return .rsa(user: user, key: text, passphrase: passphrase)
+            case .ecdsaP256, .ecdsaP384, .ecdsaP521:
+                throw ServiceError.unreadableKey(
+                    "Citadel ne sait charger que l'Ed25519 et le RSA, pas "
+                        + (description.type?.displayName ?? "ECDSA")
+                )
+            case nil:
+                throw ServiceError.unreadableKey(description.unknownType ?? "type inconnu")
+            }
+        } catch let error as ServiceError {
+            throw error
+        } catch {
+            // Une passphrase fausse ressort ici : la mémorisée ne vaut plus rien.
+            if description.isEncrypted {
+                try? Keychain.remove(Keychain.passphraseAccount(forKeyAt: path))
+                throw .passphraseRequired(keyPath: path)
+            }
+            throw .unreadableKey(String(describing: error))
+        }
+    }
+
+    private nonisolated func readable(_ error: any Error) -> String {
+        if let status = error as? SFTPError { return String(describing: status) }
+        return error.localizedDescription
+    }
+}
