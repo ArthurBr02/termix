@@ -333,7 +333,7 @@ struct HostsDocumentTests {
         try await store.save(HostsDocument(hosts: [bastion, web]))
         let reloaded = try #require(try await store.load(HostsDocument.self))
 
-        #expect(reloaded.schemaVersion == 1)
+        #expect(reloaded.schemaVersion == HostsDocument.currentSchemaVersion)
         #expect(reloaded.hosts == [bastion, web])
     }
 

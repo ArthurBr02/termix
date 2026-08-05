@@ -70,7 +70,7 @@ struct WorkspaceTests {
         try await store.save(WorkspacesDocument(workspaces: [sample.workspace]))
 
         let reloaded = try #require(try await store.load(WorkspacesDocument.self))
-        #expect(reloaded.schemaVersion == 1)
+        #expect(reloaded.schemaVersion == WorkspacesDocument.currentSchemaVersion)
         #expect(reloaded.workspaces == [sample.workspace])
         try GridEngine.validate(try #require(reloaded.workspaces.first).layout)
     }

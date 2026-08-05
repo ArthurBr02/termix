@@ -135,6 +135,120 @@ struct JSONStoreTests {
         }
     }
 
+    // MARK: - Dates
+
+    @Test("Une date s'écrit en ISO-8601, pas en nombre")
+    func writesDatesAsISO8601() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = JSONStore(directory: directory)
+
+        let host = TermixHost(
+            name: "PX1", hostName: "px1.example", lastConnected: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        try await store.save(HostsDocument(hosts: [host]))
+
+        let text = try String(contentsOf: directory.appending(path: "hosts.json"), encoding: .utf8)
+        #expect(text.contains(#""lastConnected" : "2023-11-14T22:13:20Z""#))
+    }
+
+    @Test("Une date en nombre, écrite par le schéma 1, reste lisible")
+    func decodesNumericDateFromSchemaVersion1() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // 721_692_800 secondes depuis le 1ᵉʳ janvier 2001 — l'époque de référence d'Apple, seule
+        // forme qu'écrivait le schéma 1.
+        try write(
+            """
+            {
+              "hosts" : [
+                {
+                  "extraOptions" : [],
+                  "hostName" : "px1.example",
+                  "id" : "33333333-3333-3333-3333-333333333333",
+                  "isProduction" : false,
+                  "lastConnected" : 721692800,
+                  "name" : "PX1"
+                }
+              ],
+              "schemaVersion" : 1
+            }
+            """,
+            as: "hosts.json",
+            in: directory
+        )
+
+        let store = JSONStore(directory: directory)
+        let document = try #require(try await store.load(HostsDocument.self))
+        let host = try #require(document.hosts.first)
+        #expect(host.lastConnected == Date(timeIntervalSinceReferenceDate: 721_692_800))
+    }
+
+    @Test("Un workspace de schéma 1 se relit et se réenregistre en schéma 2")
+    func migratesWorkspacesToSchemaVersion2() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(
+            """
+            {
+              "schemaVersion" : 1,
+              "workspaces" : [
+                {
+                  "assignments" : [],
+                  "id" : "44444444-4444-4444-4444-444444444444",
+                  "lastOpened" : 721692800,
+                  "layout" : {
+                    "cells" : [
+                      {
+                        "col" : 0,
+                        "colSpan" : 1,
+                        "id" : "55555555-5555-5555-5555-555555555555",
+                        "row" : 0,
+                        "rowSpan" : 1
+                      }
+                    ],
+                    "columns" : [ 1 ],
+                    "id" : "66666666-6666-6666-6666-666666666666",
+                    "name" : "Plein",
+                    "rows" : [ 1 ]
+                  },
+                  "name" : "Production"
+                }
+              ]
+            }
+            """,
+            as: "workspaces.json",
+            in: directory
+        )
+
+        let store = JSONStore(directory: directory)
+        let loaded = try #require(try await store.load(WorkspacesDocument.self))
+        let workspace = try #require(loaded.workspaces.first)
+        #expect(workspace.lastOpened == Date(timeIntervalSinceReferenceDate: 721_692_800))
+
+        // Réenregistrer fait passer le fichier en schéma 2, avec la date en toutes lettres.
+        try await store.save(WorkspacesDocument(workspaces: loaded.workspaces))
+        let text = try String(contentsOf: directory.appending(path: "workspaces.json"), encoding: .utf8)
+        #expect(text.contains(#""schemaVersion" : 2"#))
+        #expect(text.contains(#""lastOpened" : "2023-11-14T22:13:20Z""#))
+    }
+
+    @Test("Une date ISO-8601 illisible remonte une erreur présentable")
+    func refusesMalformedDate() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(
+            #"{"schemaVersion": 2, "hosts": [{"id": "33333333-3333-3333-3333-333333333333", "name": "PX1", "hostName": "px1", "extraOptions": [], "isProduction": false, "lastConnected": "hier"}]}"#,
+            as: "hosts.json",
+            in: directory
+        )
+
+        let store = JSONStore(directory: directory)
+        await #expect(throws: StoreError.self) {
+            _ = try await store.load(HostsDocument.self)
+        }
+    }
+
     @Test("Un fichier corrompu remonte une erreur présentable")
     func refusesCorruptFile() async throws {
         let directory = temporaryDirectory()

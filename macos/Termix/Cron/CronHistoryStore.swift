@@ -32,7 +32,8 @@ struct CronHistoryEntry: Codable, Equatable, Sendable, Identifiable {
 
 struct CronHistoryDocument: StoredDocument {
     static let filename = "cron-history.json"
-    static let currentSchemaVersion = 1
+    /// 2 : `savedAt` passe du nombre à l'ISO-8601.
+    static let currentSchemaVersion = 2
 
     var schemaVersion: Int = Self.currentSchemaVersion
     var entries: [CronHistoryEntry] = []

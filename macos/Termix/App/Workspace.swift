@@ -82,7 +82,8 @@ struct Workspace: Codable, Equatable, Sendable, Identifiable {
 
 struct WorkspacesDocument: StoredDocument {
     static let filename = "workspaces.json"
-    static let currentSchemaVersion = 1
+    /// 2 : `lastOpened` passe du nombre à l'ISO-8601.
+    static let currentSchemaVersion = 2
 
     var schemaVersion: Int = Self.currentSchemaVersion
     var workspaces: [Workspace] = []

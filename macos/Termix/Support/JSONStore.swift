@@ -69,7 +69,7 @@ actor JSONStore {
         }
 
         do {
-            return try JSONDecoder().decode(type, from: data)
+            return try Self.makeDecoder().decode(type, from: data)
         } catch {
             throw StoreError.unreadable(filename: type.filename, reason: error.localizedDescription)
         }
@@ -78,14 +78,42 @@ actor JSONStore {
     func save<T: StoredDocument>(_ document: T) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let encoder = JSONEncoder()
-        // Lisible et diffable : ces fichiers sont faits pour être inspectés à la main.
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-
+        let encoder = Self.makeEncoder()
         let url = directory.appending(path: T.filename)
         // Écriture atomique : une coupure en cours d'écriture ne doit pas laisser un fichier
         // tronqué à la place des dispositions de l'utilisateur.
         try encoder.encode(document).write(to: url, options: .atomic)
+    }
+
+    // MARK: - Codage
+
+    static func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        // Lisible et diffable : ces fichiers sont faits pour être inspectés à la main.
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        // Sans stratégie explicite, `Date` part en secondes depuis l'époque **d'Apple**. Illisible
+        // à l'œil, et impossible à relire sans graver ce décalage dans toute autre implémentation.
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        // Les fichiers de schéma 1 portent des dates en nombre : on les accepte encore, sinon
+        // l'installation existante devient illisible du jour au lendemain.
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                guard let date = ISO8601DateFormatter().date(from: text) else {
+                    throw DecodingError.dataCorruptedError(
+                        in: container, debugDescription: "date ISO-8601 illisible : « \(text) »"
+                    )
+                }
+                return date
+            }
+            return Date(timeIntervalSinceReferenceDate: try container.decode(Double.self))
+        }
+        return decoder
     }
 
     private static func defaultDirectory() -> URL {

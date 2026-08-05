@@ -120,5 +120,39 @@ struct CronHistoryStoreTests {
         let hostID = try #require(UUID(uuidString: "11111111-1111-1111-1111-111111111111"))
         let restored = try #require(store.versions(hostID: hostID, branchID: "user").first)
         #expect(String(decoding: restored.content, as: UTF8.self) == "15 3 * * * /bin/true\n")
+        // Le schéma 1 écrivait la date en secondes depuis l'époque de référence d'Apple.
+        #expect(restored.savedAt == Date(timeIntervalSinceReferenceDate: 776_000_000))
+    }
+
+    /// Contenu figé volontairement : c'est le contrat avec les fichiers écrits depuis la bascule.
+    @Test("Le format de cron-history.json version 2 porte la date en ISO-8601")
+    func decodesPinnedSchemaVersion2() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try """
+        {
+          "entries" : [
+            {
+              "branchID" : "user",
+              "branchTitle" : "Ma crontab",
+              "content" : "MTUgMyAqICogKiAvYmluL3RydWUK",
+              "hostID" : "11111111-1111-1111-1111-111111111111",
+              "hostName" : "PX1",
+              "id" : "22222222-2222-2222-2222-222222222222",
+              "savedAt" : "2025-08-04T11:33:20Z"
+            }
+          ],
+          "schemaVersion" : 2
+        }
+        """.write(
+            to: directory.appending(path: "cron-history.json"), atomically: true, encoding: .utf8
+        )
+
+        let store = CronHistoryStore(store: JSONStore(directory: directory))
+        await store.load()
+        let hostID = try #require(UUID(uuidString: "11111111-1111-1111-1111-111111111111"))
+        let restored = try #require(store.versions(hostID: hostID, branchID: "user").first)
+        #expect(restored.savedAt == Date(timeIntervalSinceReferenceDate: 776_000_000))
     }
 }
