@@ -48,8 +48,9 @@ Termix/
   Cron/        CronExpression, CrontabDocument, CronService, CronHistoryStore,
                SchedulerModel, SchedulerView, EntryEditor
   UI/          RootView, SidebarView, CommandPalette, HostEditor, SnippetEditor, Preferences,
-               ConfirmationSheets, DropDestinationSheet, ShellIntegrationSheet
-  Support/     JSONStore, PreferencesStore, ProcessRunner, FuzzyMatch, AppLogger
+               ConfirmationSheets, DropDestinationSheet, ShellIntegrationSheet, ConfigImportSheet
+  Support/     JSONStore, PreferencesStore, ProcessRunner, FuzzyMatch, AppLogger,
+               ConfigArchive, ConfigTransfer
 TermixTests/
 ```
 

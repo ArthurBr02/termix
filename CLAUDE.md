@@ -71,8 +71,9 @@ pouvoir être copié d'un Mac vers une machine Linux et revenir. Conséquences :
    passe par `validate` en tests : pas de recouvrement, couverture totale, fractions sommant à 1.
 5. **Pas de nouvelle dépendance** sans l'avoir justifiée dans le `progress` de la plateforme.
 6. **Les types purs restent purs.** `GridEngine`, `GridGeometry`, `SSHCommandBuilder`, `SFTPWire`,
-   `OSC7Parser`, `DangerGuard`, `TypedLine`, `SnippetTemplate`, `FuzzyMatch`, `CronExpression` et
-   `CrontabDocument` n'importent aucune bibliothèque d'interface, sur aucune des deux plateformes.
+   `OSC7Parser`, `DangerGuard`, `TypedLine`, `SnippetTemplate`, `FuzzyMatch`, `CronExpression`,
+   `CrontabDocument` et `ConfigArchive` n'importent aucune bibliothèque d'interface, sur aucune des
+   deux plateformes.
    C'est ce qui les rend testables — ne pas y faire fuiter d'UI.
 7. **Les deux suites de tests couvrent les mêmes cas** pour ces types purs. Un test ajouté d'un côté
    appelle son jumeau de l'autre ; l'écart signale une dérive.
