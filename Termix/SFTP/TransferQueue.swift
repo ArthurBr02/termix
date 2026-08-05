@@ -51,12 +51,13 @@ final class TransferQueue {
         return running.reduce(0) { $0 + $1.progress } / Double(running.count)
     }
 
+    @discardableResult
     func enqueue(
         direction: Direction,
         name: String,
         destination: String,
         work: @escaping @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
-    ) {
+    ) -> Transfer {
         let transfer = Transfer(direction: direction, name: name, destination: destination)
         transfers.append(transfer)
 
@@ -78,6 +79,7 @@ final class TransferQueue {
             }
             _ = self
         }
+        return transfer
     }
 
     func cancel(_ transfer: Transfer) {

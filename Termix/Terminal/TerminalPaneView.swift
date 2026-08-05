@@ -39,7 +39,10 @@ struct TerminalPaneView: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard session?.isRemote == true else { return false }
-            state.drop(paths: urls.map(\.path), onto: cell.id)
+            // Différé d'un tour de boucle : ouvrir une feuille depuis le rappel de dépôt revient à
+            // la présenter pendant qu'AppKit démonte encore la session de glisser.
+            let paths = urls.map(\.path)
+            DispatchQueue.main.async { state.drop(paths: paths, onto: cell.id) }
             return true
         } isTargeted: { targeted in
             isDropTargeted = targeted && session?.isRemote == true

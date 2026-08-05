@@ -281,7 +281,10 @@ private struct WorkspaceRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { isPreviewing = $0 }
+        // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
+        // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session de
+        // glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
+        .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
         .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
             VStack(spacing: 6) {
                 LayoutThumbnail(layout: workspace.layout, lineWidth: 1.5, cornerRadius: 4)
@@ -349,7 +352,10 @@ private struct LayoutRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { isPreviewing = $0 }
+        // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
+        // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session de
+        // glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
+        .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
         .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
             VStack(spacing: 6) {
                 LayoutThumbnail(layout: layout, lineWidth: 1.5, cornerRadius: 4)

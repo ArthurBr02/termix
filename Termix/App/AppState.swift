@@ -154,27 +154,28 @@ final class AppState {
             let destination = directory.hasSuffix("/") ? "\(directory)\(name)" : "\(directory)/\(name)"
 
             session.announce("Envoi de \(name) vers \(destination)…")
-            transfers.enqueue(direction: .upload, name: name, destination: destination) { report in
+            let transfer = transfers.enqueue(
+                direction: .upload, name: name, destination: destination
+            ) { report in
                 if isFolder {
                     try await service.uploadDirectory(from: path, to: destination, progress: report)
                 } else {
                     try await service.upload(from: path, to: destination, progress: report)
                 }
             }
-            watchTransfer(named: name, in: cellID)
+            watch(transfer, in: cellID)
         }
     }
 
     /// Le résultat revient dans le scrollback : c'est là que l'utilisateur regarde, et le message
     /// reste à sa place chronologique.
-    private func watchTransfer(named name: String, in cellID: UUID) {
+    private func watch(_ transfer: TransferQueue.Transfer, in cellID: UUID) {
         Task { [weak self] in
-            guard let self else { return }
-            while let transfer = transfers.transfers.last(where: { $0.name == name }),
-                  transfer.state == .running {
+            while transfer.state == .running {
                 try? await Task.sleep(for: .milliseconds(400))
             }
-            guard let transfer = transfers.transfers.last(where: { $0.name == name }) else { return }
+            guard let self else { return }
+            let name = transfer.name
             switch transfer.state {
             case .finished: sessions[cellID]?.announce("\(name) envoyé.")
             case .cancelled: sessions[cellID]?.announce("Envoi de \(name) annulé.")
