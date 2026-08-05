@@ -49,8 +49,11 @@ private struct PaneToast: View {
 
             Text(notice.message)
                 .font(.system(size: 11))
-                .lineLimit(2)
+                // Une erreur est faite pour être relue et recopiée : elle ne se tronque pas à deux
+                // lignes et son texte est sélectionnable.
+                .lineLimit(notice.kind == .error ? 8 : 2)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
 
             if let progress = notice.progress {
                 ProgressView(value: progress)
@@ -78,9 +81,17 @@ private struct PaneToast: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.regularMaterial, in: .capsule)
-        .overlay(Capsule().strokeBorder(tint.opacity(0.35)))
+        // Rectangle arrondi et non capsule : une erreur sur plusieurs lignes déforme une capsule.
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(tint.opacity(0.35)))
         .shadow(radius: 6, y: 2)
+        .contextMenu {
+            Button("Copier le message") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(notice.message, forType: .string)
+            }
+        }
     }
 
     private var symbol: String {
