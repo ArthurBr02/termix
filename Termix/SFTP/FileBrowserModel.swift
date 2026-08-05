@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// État d'un navigateur de fichiers : un volet local, un volet distant, une file de transferts.
@@ -127,6 +128,8 @@ final class FileBrowserModel {
 
     func disconnect() async {
         transfers.cancelAll()
+        for session in editSessions { session.stop() }
+        editSessions.removeAll()
         await service.disconnect()
     }
 
@@ -159,6 +162,33 @@ final class FileBrowserModel {
     func localParent() {
         let parent = (localPath as NSString).deletingLastPathComponent
         localPath = parent.isEmpty ? "/" : parent
+    }
+
+    // MARK: - Édition distante
+
+    private(set) var editSessions: [RemoteEditSession] = []
+
+    func edit(_ entry: SFTPService.Entry) {
+        guard !entry.isDirectory else { return }
+        if let existing = editSessions.first(where: { $0.entry.path == entry.path }) {
+            NSWorkspace.shared.open(existing.localURL)
+            return
+        }
+        Task {
+            do {
+                let session = try await RemoteEditSession.open(
+                    entry, service: service, hostID: host.id
+                )
+                editSessions.append(session)
+            } catch {
+                lastError = String(describing: error)
+            }
+        }
+    }
+
+    func closeEdit(_ session: RemoteEditSession) {
+        session.stop()
+        editSessions.removeAll { $0.id == session.id }
     }
 
     // MARK: - Transferts

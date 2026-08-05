@@ -24,6 +24,10 @@ struct FileBrowserView: View {
                 localPane
                 remotePane
             }
+            if !model.editSessions.isEmpty {
+                Divider()
+                EditSessionList(model: model)
+            }
             if !model.transfers.transfers.isEmpty {
                 Divider()
                 TransferList(queue: model.transfers)
@@ -162,6 +166,7 @@ struct FileBrowserView: View {
                     .contentShape(.rect)
                     .onTapGesture(count: 2) { Task { await model.openRemote(entry) } }
                     .contextMenu {
+                        Button("Modifier localement") { model.edit(entry) }
                         Button("Télécharger ici") { model.download(entry) }
                         Divider()
                         Button("Renommer…") {
@@ -326,6 +331,66 @@ private struct TransferList: View {
                 }
             }
             .listStyle(.plain)
+        }
+    }
+}
+
+/// Fichiers ouverts dans l'éditeur du Mac, et l'arbitrage quand le serveur a bougé.
+private struct EditSessionList: View {
+    let model: FileBrowserModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Édition distante").font(.caption.bold())
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+
+            ForEach(model.editSessions) { session in
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.pencil")
+                    Text(session.entry.name).font(.caption)
+                    Spacer()
+                    status(of: session)
+                    Button("Fermer") { model.closeEdit(session) }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func status(of session: RemoteEditSession) -> some View {
+        switch session.state {
+        case .editing:
+            Text("en cours d'édition").font(.caption2).foregroundStyle(.secondary)
+        case .uploading:
+            ProgressView().controlSize(.small)
+        case let .saved(date):
+            Text("enregistré à \(date.formatted(.dateTime.hour().minute().second()))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case .conflict:
+            // Trois issues explicites, aucune par défaut : écraser le travail de quelqu'un
+            // d'autre ne doit jamais arriver parce qu'on a cliqué vite.
+            HStack(spacing: 6) {
+                Text("modifié côté serveur")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                Button("Écraser") { Task { await session.overwrite() } }
+                Button("Recharger") { Task { await session.reload() } }
+                Button("Copie") { Task { await session.saveAsCopy() } }
+            }
+            .buttonStyle(.borderless)
+            .font(.caption2)
+        case let .failed(reason):
+            Text(reason)
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+                .help(reason)
         }
     }
 }

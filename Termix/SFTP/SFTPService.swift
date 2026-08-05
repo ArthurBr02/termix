@@ -119,6 +119,23 @@ actor SFTPService {
             }
     }
 
+    /// Taille et date d'un fichier distant — de quoi détecter qu'il a bougé sous nos pieds.
+    func attributes(at path: String) async throws(ServiceError) -> Entry {
+        let sftp = try await connected()
+        do {
+            let attributes = try await sftp.getAttributes(at: path)
+            return Entry(
+                name: (path as NSString).lastPathComponent,
+                path: path,
+                size: attributes.size ?? 0,
+                permissions: attributes.permissions ?? 0,
+                modified: attributes.accessModificationTime?.modificationTime
+            )
+        } catch {
+            throw .operation("« \(path) » : \(readable(error))")
+        }
+    }
+
     func read(_ path: String) async throws(ServiceError) -> Data {
         let sftp = try await connected()
         do {
