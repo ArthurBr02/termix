@@ -88,6 +88,102 @@ final class AppState {
         }
     }
 
+    // MARK: - Dépôt de fichiers
+
+    /// Transferts lancés depuis les panes. La file du navigateur est la sienne : ici, on est dans
+    /// la fenêtre du terminal, et le retour se fait dans le scrollback du pane concerné.
+    let transfers = TransferQueue()
+
+    /// Un service par hôte, gardé le temps de la fenêtre : rouvrir une connexion SFTP à chaque
+    /// fichier déposé serait une poignée de main complète par fichier.
+    @ObservationIgnored
+    private var services: [UUID: SFTPService] = [:]
+
+    /// Cellule attendant que l'utilisateur nomme un dossier de destination, faute d'OSC 7.
+    var pendingDrop: PendingDrop?
+
+    struct PendingDrop: Identifiable {
+        let id = UUID()
+        var cellID: UUID
+        var hostName: String
+        var paths: [String]
+        var destination: String
+    }
+
+    /// Dépose des fichiers sur un pane SSH.
+    ///
+    /// La destination est le répertoire annoncé par l'OSC 7 du pane. Sans lui, on ne devine pas :
+    /// écrire dans le mauvais dossier d'un serveur est le genre d'erreur qu'on ne rattrape pas.
+    func drop(paths: [String], onto cellID: UUID) {
+        guard let session = sessions[cellID], let target = session.kind.target else { return }
+        guard let directory = session.reportedDirectory?.path else {
+            pendingDrop = PendingDrop(
+                cellID: cellID,
+                hostName: target.displayName,
+                paths: paths,
+                destination: "."
+            )
+            return
+        }
+        send(paths: paths, to: directory, on: cellID)
+    }
+
+    func confirmPendingDrop(_ drop: PendingDrop) {
+        pendingDrop = nil
+        send(paths: drop.paths, to: drop.destination, on: drop.cellID)
+    }
+
+    private func send(paths: [String], to directory: String, on cellID: UUID) {
+        guard let session = sessions[cellID], let target = session.kind.target,
+              let host = hosts?[target.hostID]
+        else { return }
+
+        // Les fiches sont copiées : le service tourne hors du main actor et ne peut pas
+        // interroger le magasin, qui y est isolé.
+        let known = hosts?.hosts ?? []
+        let service = services[host.id]
+            ?? SFTPService(host: host) { identifier in known.first { $0.id == identifier } }
+        services[host.id] = service
+        let manager = FileManager.default
+
+        for path in paths {
+            var isDirectory: ObjCBool = false
+            guard manager.fileExists(atPath: path, isDirectory: &isDirectory) else { continue }
+            let isFolder = isDirectory.boolValue
+            let name = (path as NSString).lastPathComponent
+            let destination = directory.hasSuffix("/") ? "\(directory)\(name)" : "\(directory)/\(name)"
+
+            session.announce("Envoi de \(name) vers \(destination)…")
+            transfers.enqueue(direction: .upload, name: name, destination: destination) { report in
+                if isFolder {
+                    try await service.uploadDirectory(from: path, to: destination, progress: report)
+                } else {
+                    try await service.upload(from: path, to: destination, progress: report)
+                }
+            }
+            watchTransfer(named: name, in: cellID)
+        }
+    }
+
+    /// Le résultat revient dans le scrollback : c'est là que l'utilisateur regarde, et le message
+    /// reste à sa place chronologique.
+    private func watchTransfer(named name: String, in cellID: UUID) {
+        Task { [weak self] in
+            guard let self else { return }
+            while let transfer = transfers.transfers.last(where: { $0.name == name }),
+                  transfer.state == .running {
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            guard let transfer = transfers.transfers.last(where: { $0.name == name }) else { return }
+            switch transfer.state {
+            case .finished: sessions[cellID]?.announce("\(name) envoyé.")
+            case .cancelled: sessions[cellID]?.announce("Envoi de \(name) annulé.")
+            case let .failed(reason): sessions[cellID]?.announce("Envoi de \(name) impossible : \(reason)")
+            default: break
+            }
+        }
+    }
+
     // MARK: - Hôtes
 
     /// Dernière erreur de préparation d'une connexion, à présenter à l'utilisateur.

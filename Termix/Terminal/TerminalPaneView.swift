@@ -32,9 +32,21 @@ struct TerminalPaneView: View {
         .clipShape(.rect(cornerRadius: 6))
         .overlay {
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(borderColor, lineWidth: isFocused || isProduction ? 2 : 1)
+                .strokeBorder(
+                    isDropTargeted ? Color.accentColor : borderColor,
+                    lineWidth: isDropTargeted ? 3 : (isFocused || isProduction ? 2 : 1)
+                )
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard session?.isRemote == true else { return false }
+            state.drop(paths: urls.map(\.path), onto: cell.id)
+            return true
+        } isTargeted: { targeted in
+            isDropTargeted = targeted && session?.isRemote == true
         }
     }
+
+    @State private var isDropTargeted = false
 
     // MARK: - En-tête
 

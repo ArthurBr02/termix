@@ -60,6 +60,13 @@ struct RootView: View {
                 insertInPane: { state.insertInFocusedPane($0) }
             )
         }
+        // Sans OSC 7, on ne devine pas le répertoire distant : l'utilisateur le nomme.
+        .sheet(item: Binding(
+            get: { state.pendingDrop },
+            set: { if $0 == nil { state.pendingDrop = nil } }
+        )) { drop in
+            DropDestinationSheet(drop: drop) { state.confirmPendingDrop($0) }
+        }
         .sheet(isPresented: $isNamingWorkspace) {
             NameSheet(title: "Enregistrer le workspace", name: $workspaceName) { name in
                 Task {
