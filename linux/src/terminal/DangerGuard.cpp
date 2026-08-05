@@ -112,11 +112,9 @@ void to_json(nlohmann::json& json, const DangerRule& rule) {
         {"pattern", rule.pattern},
         {"isEnabled", rule.isEnabled},
     };
-    if (rule.key) {
-        json["key"] = *rule.key;
-    } else {
-        json["key"] = nullptr;
-    }
+    // Comme `encodeIfPresent` côté Swift : une clé absente pour une règle de l'utilisateur, pas une
+    // valeur `null` — c'est ainsi que macOS écrit ses propres fichiers.
+    if (rule.key) json["key"] = *rule.key;
 }
 
 void from_json(const nlohmann::json& json, DangerRule& rule) {
