@@ -12,6 +12,7 @@ add_executable(termix_tests
     DangerGuardTests.cpp
     Osc7ParserTests.cpp
     ResultTests.cpp
+    SnippetTemplateTests.cpp
     TypedLineTests.cpp
     UuidTests.cpp
 )

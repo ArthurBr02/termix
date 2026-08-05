@@ -8,6 +8,8 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 # Types purs et persistance. Aucune dépendance d'interface — voir la règle 6 du CLAUDE.md racine.
 add_library(termix_core
+    snippets/SnippetTemplate.cpp
+    support/FuzzyMatch.cpp
     support/Result.cpp
     support/Uuid.cpp
     terminal/DangerGuard.cpp
