@@ -18,10 +18,13 @@ décision qui s'en écarte se consigne dans `progress.md` avec sa raison.
 
 - Swift 6.3, **mode langage Swift 6** (concurrence stricte activée), macOS 26+ minimum.
 - SwiftUI pour l'UI, AppKit pour ce que SwiftUI ne couvre pas (onglets natifs, `NSView` du terminal).
-- Dépendances SPM, volontairement limitées à deux :
-  - [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) — émulateur VT (`TerminalView`, `LocalProcessTerminalView`)
-  - [Citadel](https://github.com/orlandos-nl/Citadel) — SSH/SFTP (utilisé **uniquement** pour SFTP)
-- Les sessions terminal SSH passent par `/usr/bin/ssh`, jamais par Citadel.
+- Une seule dépendance SPM : [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) — émulateur VT
+  (`TerminalView`, `LocalProcessTerminalView`).
+- **Tout ce qui touche à SSH passe par `/usr/bin/ssh`**, terminal comme SFTP. Le SFTP ouvre le
+  sous-système (`ssh -s hôte sftp`) sur la connexion multiplexée que le terminal a déjà établie, et
+  Termix parle le protocole SFTP v3 lui-même (`SFTPWire`). Termix ne lit donc aucune clé privée et
+  ne manipule aucun secret : agent, clé matérielle, 2FA, `ProxyCommand` et rebonds fonctionnent
+  parce que c'est `ssh` qui s'en charge. Citadel a été retiré — voir le journal de J3.
 
 ## Commandes
 
@@ -49,14 +52,15 @@ Termix/
   Terminal/    TerminalPaneView, TerminalSession, SessionManager, TermixTerminalView,
                ProcessDirectory, OSC7Parser, InputBroadcaster, DangerGuard
   SSH/         TermixHost, SSHCommandBuilder, HostStore
-  SFTP/        SFTPService, FileBrowserView, TransferQueue, RemoteEditSession
+  SFTP/        SFTPWire, SFTPTransport, SFTPService, FileBrowserView, TransferQueue,
+               RemoteEditSession
   UI/          SidebarView, CommandPalette, HostEditor, WorkspaceEditor, Preferences
   Support/     JSONStore, Keychain, AppLogger
 Tests/
 ```
 
-`GridEngine`, `SSHCommandBuilder`, `OSC7Parser` et `DangerGuard` sont des **types purs, sans import
-SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement — ne pas y faire fuiter d'UI.
+`GridEngine`, `SSHCommandBuilder`, `OSC7Parser`, `SFTPWire` et `DangerGuard` sont des **types purs,
+sans import SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement — ne pas y faire fuiter d'UI.
 
 ## Règles non négociables
 
@@ -89,9 +93,9 @@ SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement — ne pas y f
 
 ## Pièges connus
 
-- **Citadel ne gère pas l'authentification par ssh-agent** et son support RSA passe par un fork de
-  NIOSSH. Une clé RSA, en agent ou sur YubiKey fera échouer le SFTP alors que le terminal fonctionne.
-  Replis prévus dans `PLAN_INITIAL.md` (J3).
+- **Le SFTP a besoin d'une session terminal ouverte vers l'hôte.** Il se greffe sur le socket de
+  multiplexage ; sans maître vivant, il répond « aucune session ouverte » et n'ouvre **jamais** de
+  connexion neuve — ça rejouerait la 2FA ou ferait clignoter une clé FIDO.
 - **OSC 7** est la base du cwd distant (drag & drop, restauration à la reconnexion). Si SwiftTerm
   n'expose pas les OSC arbitraires, observer le flux PTY *en amont* du terminal plutôt que forker.
 - **Onglets natifs sous SwiftUI** : support partiel, prévoir `NSWindow.tabbingMode` /

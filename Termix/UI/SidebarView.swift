@@ -16,7 +16,6 @@ struct SidebarView: View {
     @State private var editingHost: HostEditorTarget?
     @State private var deletionCandidate: TermixHost?
     @State private var channelReport: ChannelReport?
-    @State private var probingHost: TermixHost?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -51,9 +50,6 @@ struct SidebarView: View {
         } message: { _ in
             Text("La fiche est retirée de hosts.json. Les hôtes qui l'utilisaient comme rebond "
                  + "perdent ce rebond.")
-        }
-        .sheet(item: $probingHost) { host in
-            SFTPProbeSheet(host: host)
         }
         .alert(
             channelReport?.title ?? "",
@@ -147,7 +143,6 @@ struct SidebarView: View {
                         Button("Explorer les fichiers…") { openWindow(id: FileBrowserWindow.identifier, value: host.id) }
                         Divider()
                         Button("Tester le canal de contrôle") { testControlChannel(host) }
-                        Button("Diagnostic SFTP…") { probingHost = host }
                         Divider()
                         Button("Modifier…") { editingHost = HostEditorTarget(host: host) }
                         Button("Dupliquer") {

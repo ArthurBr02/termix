@@ -12,8 +12,6 @@ final class AppState {
     let sessions = SessionManager()
     /// Ce que Termix a à dire, à côté du terminal et jamais dedans.
     let notices = PaneNotices()
-    /// Passphrases des clés, demandées et retenues par fenêtre.
-    let passphrases = PassphraseVault()
 
     /// Cellule qui reçoit les commandes de menu. Nil juste après une fermeture.
     var focusedCell: UUID?
@@ -142,13 +140,10 @@ final class AppState {
               let host = hosts?[target.hostID]
         else { return }
 
-        // Les fiches sont copiées : le service tourne hors du main actor et ne peut pas
-        // interroger le magasin, qui y est isolé.
-        let known = hosts?.hosts ?? []
-        let service = services[host.id]
-            ?? SFTPService(host: host, askPassphrase: passphrases.provider()) { identifier in
-                known.first { $0.id == identifier }
-            }
+        guard let service = services[host.id] ?? hosts?.sftpService(for: host.id) else {
+            notices.post("Fiche inutilisable pour un transfert", kind: .error, in: cellID)
+            return
+        }
         services[host.id] = service
         let manager = FileManager.default
 

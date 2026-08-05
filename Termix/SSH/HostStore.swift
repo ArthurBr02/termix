@@ -121,6 +121,12 @@ final class HostStore {
         return ControlChannel(endpoint: endpoint)
     }
 
+    /// Service SFTP vers un hôte, greffé sur la session du terminal.
+    func sftpService(for id: UUID) -> SFTPService? {
+        guard let host = self[id], let path = controlPath() else { return nil }
+        return try? SFTPService(host: host, controlPath: path)
+    }
+
     /// `ControlPath` à passer à `ssh`, dossier créé et vérifié.
     ///
     /// Recalculé à chaque ouverture de session plutôt que mémorisé au lancement : deux `stat`, et

@@ -17,6 +17,12 @@ struct ControlEndpoint: Equatable, Hashable, Sendable {
     func arguments(verb: String) -> [String] {
         options + ["-O", verb, "--", destination]
     }
+
+    /// `ssh -s hôte sftp` : le sous-système parle son protocole binaire sur l'entrée et la sortie
+    /// standard, par la connexion déjà ouverte.
+    func arguments(subsystem: String) -> [String] {
+        options + ["-s", "--", destination, subsystem]
+    }
 }
 
 /// Seconde connexion `ssh`, greffée sur le socket de multiplexage de la session de l'utilisateur :

@@ -14,8 +14,8 @@ struct FileBrowserView: View {
     @State private var newName = ""
     @State private var deletionCandidate: SFTPService.Entry?
 
-    init(host: TermixHost, resolve: @escaping @Sendable (UUID) -> TermixHost?) {
-        _model = State(initialValue: FileBrowserModel(host: host, resolve: resolve))
+    init(host: TermixHost, service: SFTPService) {
+        _model = State(initialValue: FileBrowserModel(host: host, service: service))
     }
 
     var body: some View {
@@ -55,12 +55,6 @@ struct FileBrowserView: View {
                 }
                 .help("Afficher les fichiers cachés")
             }
-        }
-        .sheet(item: Binding(
-            get: { model.passphrases.pending },
-            set: { if $0 == nil { model.passphrases.cancel() } }
-        )) { request in
-            PassphraseSheet(request: request, vault: model.passphrases)
         }
         .task { await model.connect() }
         .onDisappear { Task { await model.disconnect() } }

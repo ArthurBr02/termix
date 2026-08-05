@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		AA0000000000000000000044 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000042 /* SwiftTerm */; };
-		AA0000000000000000000045 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000043 /* Citadel */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,7 +44,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000000000000000000044 /* SwiftTerm in Frameworks */,
-				AA0000000000000000000045 /* Citadel in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,7 +96,6 @@
 			name = Termix;
 			packageProductDependencies = (
 				AA0000000000000000000042 /* SwiftTerm */,
-				AA0000000000000000000043 /* Citadel */,
 			);
 			productName = Termix;
 			productReference = AA0000000000000000000004 /* Termix.app */;
@@ -158,7 +155,6 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				AA0000000000000000000040 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
-				AA0000000000000000000041 /* XCRemoteSwiftPackageReference "Citadel" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AA0000000000000000000003 /* Products */;
@@ -431,14 +427,6 @@
 				minimumVersion = 1.15.0;
 			};
 		};
-		AA0000000000000000000041 /* XCRemoteSwiftPackageReference "Citadel" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/orlandos-nl/Citadel";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.12.1;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -446,11 +434,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000040 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
 			productName = SwiftTerm;
-		};
-		AA0000000000000000000043 /* Citadel */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = AA0000000000000000000041 /* XCRemoteSwiftPackageReference "Citadel" */;
-			productName = Citadel;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
