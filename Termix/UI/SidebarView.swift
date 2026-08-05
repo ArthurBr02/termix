@@ -1,51 +1,186 @@
 import SwiftUI
 
-/// Barre latérale : pour l'instant les dispositions enregistrées ; les hôtes arrivent en J2.
+/// Barre latérale : les hôtes SSH et les dispositions enregistrées.
 struct SidebarView: View {
     let state: AppState
     let layouts: LayoutStore
+    let hosts: HostStore
 
-    @State private var renaming: GridLayout?
-    @State private var newName = ""
+    @State private var renamingLayout: GridLayout?
+    @State private var layoutName = ""
+    @State private var editingHost: HostEditorTarget?
+    @State private var deletionCandidate: SSHHost?
 
     var body: some View {
         List {
-            Section("Dispositions") {
-                if layouts.layouts.isEmpty {
-                    Text("Aucune disposition enregistrée")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(layouts.layouts) { layout in
-                    LayoutRow(layout: layout) { state.apply(layout) }
-                        .contextMenu {
-                            Button("Appliquer") { state.apply(layout) }
-                            Button("Renommer…") {
-                                renaming = layout
-                                newName = layout.name
-                            }
-                            Divider()
-                            Button("Supprimer", role: .destructive) {
-                                Task { await layouts.delete(layout.id) }
-                            }
-                        }
-                }
-            }
-
-            if let error = layouts.lastError {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-            }
+            hostsSection
+            layoutsSection
+            problemsSection
         }
         .listStyle(.sidebar)
-        .sheet(item: $renaming) { layout in
-            NameSheet(title: "Renommer la disposition", name: $newName) { name in
+        .sheet(item: $renamingLayout) { layout in
+            NameSheet(title: "Renommer la disposition", name: $layoutName) { name in
                 Task { await layouts.rename(layout.id, to: name) }
             }
         }
+        .sheet(item: $editingHost) { target in
+            HostEditor(existing: target.host, hosts: hosts)
+        }
+        .confirmationDialog(
+            "Supprimer « \(deletionCandidate?.alias ?? "") » ?",
+            isPresented: .init(get: { deletionCandidate != nil }, set: { if !$0 { deletionCandidate = nil } }),
+            presenting: deletionCandidate
+        ) { host in
+            Button("Supprimer", role: .destructive) {
+                Task { await hosts.delete(alias: host.alias) }
+            }
+        } message: { _ in
+            Text("L'hôte est retiré de ~/.ssh/config.d/termix.conf. Votre ~/.ssh/config n'est pas touché.")
+        }
+    }
+
+    // MARK: - Hôtes
+
+    private var hostsSection: some View {
+        Section {
+            if hosts.hosts.isEmpty {
+                Text("Aucun hôte dans votre ssh_config")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(hosts.hosts) { host in
+                HostRow(host: host) { state.openHost(host.alias) }
+                    .contextMenu {
+                        Button("Ouvrir dans ce pane") { state.openHost(host.alias) }
+                        Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.alias) }
+                        Divider()
+                        if host.isManaged {
+                            Button("Modifier…") {
+                                Task {
+                                    guard let editable = await hosts.editableHost(alias: host.alias)
+                                    else { return }
+                                    editingHost = HostEditorTarget(host: editable)
+                                }
+                            }
+                            Button("Supprimer", role: .destructive) { deletionCandidate = host }
+                        } else {
+                            // Termix n'édite que ce qu'il a écrit. Pour le reste, il dit où
+                            // regarder plutôt que de toucher au fichier de l'utilisateur.
+                            Text("Déclaré dans \(host.origin.description)")
+                        }
+                        Divider()
+                        Toggle("Hôte de production", isOn: .init(
+                            get: { host.metadata.isProduction },
+                            set: { value in
+                                Task { await hosts.update({ $0.isProduction = value }, for: host.alias) }
+                            }
+                        ))
+                    }
+            }
+        } header: {
+            HStack {
+                Text("Hôtes")
+                Spacer()
+                Button {
+                    editingHost = HostEditorTarget(host: nil)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.plain)
+                .help("Nouvel hôte")
+            }
+        }
+    }
+
+    // MARK: - Dispositions
+
+    private var layoutsSection: some View {
+        Section("Dispositions") {
+            if layouts.layouts.isEmpty {
+                Text("Aucune disposition enregistrée")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(layouts.layouts) { layout in
+                LayoutRow(layout: layout) { state.apply(layout) }
+                    .contextMenu {
+                        Button("Appliquer") { state.apply(layout) }
+                        Button("Renommer…") {
+                            renamingLayout = layout
+                            layoutName = layout.name
+                        }
+                        Divider()
+                        Button("Supprimer", role: .destructive) {
+                            Task { await layouts.delete(layout.id) }
+                        }
+                    }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var problemsSection: some View {
+        let messages = [layouts.lastError, hosts.lastError].compactMap(\.self)
+        if !messages.isEmpty || !hosts.diagnostics.isEmpty {
+            Section("Problèmes") {
+                ForEach(messages, id: \.self) { message in
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                // Les diagnostics du ssh_config ne sont pas des erreurs de Termix : ce sont des
+                // lignes qu'il n'a pas comprises, et l'utilisateur a le droit de savoir lesquelles.
+                ForEach(hosts.diagnostics, id: \.description) { diagnostic in
+                    Text(diagnostic.description)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// Cible de la feuille d'édition. Un `Optional<ManagedHost>` ne suffit pas : `nil` veut dire
+/// « création », pas « feuille fermée ».
+struct HostEditorTarget: Identifiable {
+    let host: ManagedHost?
+    var id: String { host?.alias ?? "#nouveau" }
+}
+
+private struct HostRow: View {
+    let host: SSHHost
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: host.metadata.symbolName ?? "server.rack")
+                    .foregroundStyle(host.metadata.isProduction ? .red : .secondary)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(host.alias).lineLimit(1)
+                        if !host.isManaged {
+                            Image(systemName: "lock")
+                                .font(.system(size: 8))
+                                .foregroundStyle(.tertiary)
+                                .help("Déclaré hors de Termix : lecture seule")
+                        }
+                    }
+                    Text(host.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(host.resolved.isComplete
+              ? host.origin.description
+              : "\(host.origin.description) — résolution partielle : "
+                + "\(host.resolved.skippedMatchBlocks.count) bloc(s) Match non évaluables")
     }
 }
 

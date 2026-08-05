@@ -1,0 +1,260 @@
+import AppKit
+import Foundation
+import SwiftTerm
+
+/// Ce qu'un pane exécute.
+enum PaneKind: Equatable, Hashable, Sendable, Codable {
+    case localShell
+    /// Session SSH vers un alias de `ssh_config`. C'est bien l'alias qu'on retient, pas l'hôte
+    /// résolu : `/usr/bin/ssh` refera la résolution lui-même, et elle peut changer entre-temps.
+    case ssh(alias: String)
+
+    var sshAlias: String? {
+        if case let .ssh(alias) = self { return alias }
+        return nil
+    }
+}
+
+/// Une session de terminal : un PTY, son émulateur, et ce qu'on en sait.
+///
+/// La `NSView` est détenue par la session, pas par la vue SwiftUI : SwiftUI reconstruit ses vues à
+/// la moindre mutation d'état, et recréer le terminal tuerait le processus à chaque affichage.
+@MainActor
+@Observable
+final class TerminalSession: Identifiable {
+    enum State: Equatable, Sendable {
+        case idle
+        case running
+        /// Le processus s'est terminé. `code` est nil quand l'erreur vient des entrées/sorties.
+        case exited(code: Int32?)
+    }
+
+    let id = UUID()
+    let kind: PaneKind
+
+    @ObservationIgnored
+    let view = TermixTerminalView(frame: .zero)
+
+    /// Titre annoncé par le shell (OSC 0/2).
+    private(set) var reportedTitle: String?
+    /// Répertoire annoncé par un OSC 7. Seule source possible pour une session distante.
+    private(set) var reportedDirectory: HostDirectory?
+    /// Répertoire du shell lu dans le noyau. N'a de sens que pour une session locale.
+    private(set) var workingDirectory: String?
+    private(set) var state: State = .idle
+    /// Répertoire de démarrage, mémorisé pour relancer la session au même endroit.
+    private(set) var startDirectory: String?
+    /// Date du dernier démarrage, pour distinguer une coupure d'un serveur qui refuse la connexion.
+    private(set) var startedAt = Date.distantPast
+
+    /// Invoqué quand l'utilisateur clique dans le terminal, pour que la fenêtre déplace son focus.
+    @ObservationIgnored
+    var onActivate: (() -> Void)?
+    /// Invoqué quand le processus se termine, pour que la fenêtre décide d'une reconnexion.
+    @ObservationIgnored
+    var onExit: ((Int32?) -> Void)?
+
+    /// Ce qu'affiche l'en-tête du pane : le répertoire courant, plus parlant dans une grille que le
+    /// titre `user@machine` que posent la plupart des shells.
+    var displayTitle: String {
+        switch kind {
+        case .localShell:
+            if let path = workingDirectory ?? reportedDirectory?.path { return Self.abbreviate(path) }
+            if let reportedTitle, !reportedTitle.isEmpty { return reportedTitle }
+            return "shell"
+        case let .ssh(alias):
+            guard let path = reportedDirectory?.path else { return alias }
+            return "\(alias) : \(Self.abbreviate(path))"
+        }
+    }
+
+    /// Chemin complet, pour l'infobulle de l'en-tête.
+    var displayPath: String? {
+        switch kind {
+        case .localShell: workingDirectory ?? reportedDirectory?.path
+        case .ssh: reportedDirectory?.path
+        }
+    }
+
+    var isRemote: Bool { kind.sshAlias != nil }
+
+    @ObservationIgnored
+    private var wantsFocus = false
+
+    init(kind: PaneKind = .localShell) {
+        self.kind = kind
+        view.processDelegate = self
+        view.onMouseDown = { [weak self] in self?.onActivate?() }
+        view.onAttachToWindow = { [weak self] in self?.applyPendingFocus() }
+    }
+
+    /// Lance le processus du pane. Sans effet s'il tourne déjà.
+    ///
+    /// - Parameter directory: répertoire de départ d'un shell local ; le dossier personnel par
+    ///   défaut, car une app lancée depuis le Finder hérite de `/` comme répertoire courant.
+    func start(in directory: String? = nil) {
+        guard state != .running else { return }
+        state = .running
+        startDirectory = directory ?? startDirectory
+        startedAt = Date()
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        switch kind {
+        case .localShell:
+            let shell = Self.loginShell()
+            // Le tiret devant argv[0] est ce qui fait un shell de connexion : sans lui, ni
+            // `.zprofile` ni le PATH construit par `path_helper` ne sont chargés quand l'app est
+            // lancée depuis le Finder, et l'utilisateur perd la moitié de ses commandes.
+            view.startProcess(
+                executable: shell,
+                args: [],
+                environment: Self.environment(),
+                execName: "-" + (shell as NSString).lastPathComponent,
+                currentDirectory: startDirectory ?? home
+            )
+
+        case let .ssh(alias):
+            // `/usr/bin/ssh` et pas une bibliothèque : compatibilité totale dès le premier jour
+            // avec ~/.ssh/config, ProxyJump, ssh-agent, FIDO et la 2FA. `-tt` force l'allocation
+            // d'un pseudo-terminal, même quand ssh ne croit pas parler à un terminal.
+            view.startProcess(
+                executable: "/usr/bin/ssh",
+                args: ["-tt", alias],
+                environment: Self.environment(),
+                execName: nil,
+                currentDirectory: home
+            )
+        }
+    }
+
+    func terminate() {
+        guard state == .running else { return }
+        view.terminate()
+    }
+
+    /// Relance le processus après une sortie, sans effacer le scrollback.
+    func restart() {
+        guard case .exited = state else { return }
+        state = .idle
+        start()
+    }
+
+    /// Donne le focus clavier au terminal.
+    ///
+    /// La demande est mémorisée : si la vue n'est pas encore dans une fenêtre — cas systématique
+    /// juste après la création d'une session, SwiftUI n'insérant la `NSView` qu'au cycle suivant —
+    /// elle sera honorée dès l'insertion.
+    func focus() {
+        wantsFocus = true
+        applyPendingFocus()
+    }
+
+    private func applyPendingFocus() {
+        guard wantsFocus, let window = view.window else { return }
+        window.makeFirstResponder(view)
+        wantsFocus = false
+    }
+
+    func showFindBar() {
+        view.showFindBar()
+    }
+
+    /// Envoie du texte au processus, terminé par un retour chariot.
+    func send(line: String) {
+        view.send(txt: line + "\r")
+    }
+
+    /// Écrit un message de Termix dans le terminal, en gris.
+    ///
+    /// Passe par le flux du terminal plutôt que par une bannière SwiftUI : le message reste dans le
+    /// scrollback, à sa place chronologique, et l'utilisateur peut le remonter.
+    func announce(_ message: String) {
+        view.feed(text: "\r\n\u{1B}[2m— \(message)\u{1B}[0m\r\n")
+    }
+
+    /// Relit le répertoire du shell dans le noyau.
+    ///
+    /// Appelé à intervalle régulier par la fenêtre : `cd` ne produit aucun signal observable, et
+    /// interroger le noyau coûte un appel système par pane. Sans objet pour une session distante,
+    /// où le pid local est celui de `ssh` et son répertoire ne veut rien dire.
+    func refreshWorkingDirectory() {
+        guard state == .running, !isRemote else { return }
+        let path = ProcessDirectory.current(of: view.process.shellPid)
+        if path != workingDirectory { workingDirectory = path }
+    }
+
+    // MARK: - Environnement
+
+    private static func loginShell() -> String {
+        if let shell = ProcessInfo.processInfo.environment["SHELL"], !shell.isEmpty {
+            return shell
+        }
+        // Lancée depuis le Finder, l'app n'hérite pas toujours de SHELL ; la fiche utilisateur du
+        // système fait alors autorité.
+        if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell {
+            let path = String(cString: shell)
+            if !path.isEmpty { return path }
+        }
+        return "/bin/zsh"
+    }
+
+    private static func environment() -> [String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["TERM"] = "xterm-256color"
+        environment["COLORTERM"] = "truecolor"
+        environment["TERM_PROGRAM"] = "Termix"
+        environment["TERM_PROGRAM_VERSION"] =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        // Hérité du Terminal.app qui aurait lancé Termix : le laisser tromperait les scripts qui
+        // s'en servent pour identifier leur session.
+        environment.removeValue(forKey: "TERM_SESSION_ID")
+
+        if environment["LANG"] == nil, environment["LC_ALL"] == nil {
+            // Sans locale UTF-8, les accents et les caractères de dessin de boîte cassent.
+            let identifier = Locale.current.identifier
+            environment["LANG"] = identifier.isEmpty ? "en_US.UTF-8" : "\(identifier).UTF-8"
+        }
+
+        return environment.map { "\($0.key)=\($0.value)" }
+    }
+
+    private static func abbreviate(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path == home { return "~" }
+        return (path as NSString).lastPathComponent
+    }
+}
+
+// MARK: - Retours de SwiftTerm
+
+// Les rappels arrivent sur la file principale : `LocalProcess` est construit sans file explicite
+// par `LocalProcessTerminalView`, ce qui lui fait prendre `DispatchQueue.main`. Le protocole de
+// SwiftTerm n'est pas isolé, d'où la conformité `nonisolated` et le `assumeIsolated` — qui vérifie
+// l'hypothèse à l'exécution au lieu de la contourner par un `@unchecked Sendable`.
+extension TerminalSession: LocalProcessTerminalViewDelegate {
+    nonisolated func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+
+    nonisolated func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
+        MainActor.assumeIsolated { self.reportedTitle = title }
+    }
+
+    nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        MainActor.assumeIsolated {
+            guard let directory else {
+                self.reportedDirectory = nil
+                return
+            }
+            // Un OSC 7 illisible vaut « répertoire inconnu » : mieux qu'un chemin approximatif,
+            // dont on se servira comme cible de dépôt de fichiers en J3.
+            self.reportedDirectory = OSC7Parser.parse(directory)
+        }
+    }
+
+    nonisolated func processTerminated(source: TerminalView, exitCode: Int32?) {
+        MainActor.assumeIsolated {
+            self.state = .exited(code: exitCode)
+            AppLogger.terminal.debug("session terminée, code \(exitCode ?? -1, privacy: .public)")
+            self.onExit?(exitCode)
+        }
+    }
+}

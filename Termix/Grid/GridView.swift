@@ -22,6 +22,7 @@ enum GridMetrics {
 /// Rendu de la grille : les panes à leur place, et les séparateurs déplaçables entre eux.
 struct GridView: View {
     let state: AppState
+    let hosts: HostStore
 
     var body: some View {
         GeometryReader { proxy in
@@ -29,7 +30,7 @@ struct GridView: View {
             ZStack(alignment: .topLeading) {
                 ForEach(state.visibleCells) { cell in
                     let frame = frame(of: cell, in: size)
-                    TerminalPaneView(cell: cell, state: state)
+                    TerminalPaneView(cell: cell, state: state, hosts: hosts)
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                 }

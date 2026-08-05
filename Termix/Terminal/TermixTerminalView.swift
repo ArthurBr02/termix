@@ -10,9 +10,24 @@ final class TermixTerminalView: LocalProcessTerminalView {
     /// focus change sans que l'application en soit déjà l'origine.
     var onMouseDown: (() -> Void)?
 
+    /// Appelé quand la vue entre dans une fenêtre, moment où elle peut enfin devenir premier
+    /// répondant. SwiftUI n'insère la `NSView` qu'au cycle de mise à jour suivant : réclamer le
+    /// focus avant, depuis l'action qui a créé la session, arrive systématiquement trop tôt.
+    var onAttachToWindow: (() -> Void)?
+
     override func mouseDown(with event: NSEvent) {
+        // AppKit ne donne pas le premier répondant sur un simple clic ; sans ça, cliquer dans un
+        // pane le met en surbrillance mais les frappes partent ailleurs.
+        if window?.firstResponder !== self {
+            window?.makeFirstResponder(self)
+        }
         onMouseDown?()
         super.mouseDown(with: event)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { onAttachToWindow?() }
     }
 
     /// Ouvre la barre de recherche de SwiftTerm.

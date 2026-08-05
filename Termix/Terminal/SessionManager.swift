@@ -7,14 +7,22 @@ import Foundation
 @MainActor
 @Observable
 final class SessionManager {
-    private(set) var sessions: [UUID: LocalSession] = [:]
+    private(set) var sessions: [UUID: TerminalSession] = [:]
 
-    subscript(cellID: UUID) -> LocalSession? { sessions[cellID] }
+    subscript(cellID: UUID) -> TerminalSession? { sessions[cellID] }
 
+    /// Ouvre une session dans une cellule. Si elle en a déjà une du même genre **qui tourne**, la
+    /// conserve ; sinon l'ancienne est coupée et remplacée.
+    ///
+    /// Le « qui tourne » est essentiel : une session terminée doit être remplacée, sans quoi
+    /// recliquer sur un hôte dont la connexion est tombée ne ferait strictement rien.
     @discardableResult
-    func startLocalShell(in cellID: UUID, directory: String? = nil) -> LocalSession {
-        if let existing = sessions[cellID] { return existing }
-        let session = LocalSession()
+    func start(_ kind: PaneKind, in cellID: UUID, directory: String? = nil) -> TerminalSession {
+        if let existing = sessions[cellID] {
+            if existing.kind == kind, existing.state == .running { return existing }
+            existing.terminate()
+        }
+        let session = TerminalSession(kind: kind)
         sessions[cellID] = session
         session.start(in: directory)
         return session
@@ -29,17 +37,15 @@ final class SessionManager {
     /// Réaffecte les sessions d'un jeu de cellules à un autre, dans l'ordre.
     ///
     /// Les sessions en trop sont coupées : la nouvelle disposition a moins de cellules que
-    /// l'ancienne, et une session sans cellule serait un shell invisible impossible à fermer.
+    /// l'ancienne, et une session sans cellule serait un processus invisible impossible à fermer.
     func remap(from previous: [UUID], to next: [UUID]) {
-        var remaining = previous.compactMap { sessions[$0] }
-        let reused = remaining.prefix(next.count)
-        for surplus in remaining.dropFirst(next.count) { surplus.terminate() }
+        let carried = previous.compactMap { sessions[$0] }
+        for surplus in carried.dropFirst(next.count) { surplus.terminate() }
 
         sessions.removeAll()
-        for (cellID, session) in zip(next, reused) {
+        for (cellID, session) in zip(next, carried.prefix(next.count)) {
             sessions[cellID] = session
         }
-        remaining.removeAll()
     }
 
     /// Coupe toutes les sessions — appelé à la fermeture de la fenêtre.

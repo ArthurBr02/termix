@@ -4,9 +4,23 @@ import SwiftUI
 struct TerminalPaneView: View {
     let cell: GridCell
     let state: AppState
+    let hosts: HostStore
 
-    private var session: LocalSession? { state.sessions[cell.id] }
+    private var session: TerminalSession? { state.sessions[cell.id] }
     private var isFocused: Bool { state.focusedCell == cell.id }
+    private var isReconnecting: Bool { state.reconnecting.contains(cell.id) }
+
+    /// Un hôte marqué production reste identifiable en permanence, pas seulement au moment de
+    /// taper une commande dangereuse.
+    private var isProduction: Bool {
+        guard let alias = session?.kind.sshAlias else { return false }
+        return hosts[alias]?.metadata.isProduction ?? false
+    }
+
+    private var borderColor: Color {
+        if isProduction { return .red }
+        return isFocused ? .accentColor : Color(nsColor: .separatorColor)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,17 +32,20 @@ struct TerminalPaneView: View {
         .clipShape(.rect(cornerRadius: 6))
         .overlay {
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(isFocused ? Color.accentColor : Color(nsColor: .separatorColor),
-                              lineWidth: isFocused ? 2 : 1)
+                .strokeBorder(borderColor, lineWidth: isFocused || isProduction ? 2 : 1)
         }
-        .contentShape(.rect)
-        .onTapGesture { state.focus(cell.id) }
     }
 
     // MARK: - En-tête
 
     private var header: some View {
         HStack(spacing: 6) {
+            if let session, session.isRemote {
+                Image(systemName: isProduction ? "exclamationmark.triangle.fill" : "network")
+                    .font(.system(size: 9))
+                    .foregroundStyle(isProduction ? .red : .secondary)
+            }
+
             Text(session?.displayTitle ?? "cellule vide")
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
@@ -36,7 +53,26 @@ struct TerminalPaneView: View {
                 .foregroundStyle(isFocused ? .primary : .secondary)
                 .help(session?.displayPath ?? "")
 
-            if case .exited = session?.state {
+            if isProduction {
+                Text("PRODUCTION")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.red)
+            }
+
+            if isReconnecting {
+                Button("Reconnecter maintenant") { state.reconnectNow(cell.id) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+                Button {
+                    state.cancelReconnect(cell.id)
+                } label: {
+                    Image(systemName: "xmark.circle").font(.system(size: 9))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.orange)
+                .help("Annuler la reconnexion")
+            } else if case .exited = session?.state {
                 Text("terminé")
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
@@ -63,7 +99,16 @@ struct TerminalPaneView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 24)
-        .background(isFocused ? Color.accentColor.opacity(0.12) : Color(nsColor: .windowBackgroundColor))
+        .background(headerBackground)
+        .contentShape(.rect)
+        // Sur l'en-tête seulement : dans le terminal, un tap de SwiftUI volerait le clic à
+        // SwiftTerm et casserait la sélection de texte. Le focus y passe par `mouseDown`.
+        .onTapGesture { state.focus(cell.id) }
+    }
+
+    private var headerBackground: Color {
+        if isProduction { return .red.opacity(isFocused ? 0.22 : 0.12) }
+        return isFocused ? Color.accentColor.opacity(0.12) : Color(nsColor: .windowBackgroundColor)
     }
 
     private func paneButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -81,6 +126,11 @@ struct TerminalPaneView: View {
     private var content: some View {
         if let session {
             TerminalHostView(session: session)
+                // Sans identité, SwiftUI reconnaît le même représentable à la même place et se
+                // contente d'appeler `updateNSView` : la `NSView` de l'ancienne session reste à
+                // l'écran, morte, pendant que la nouvelle écrit dans le vide. Symptôme trompeur —
+                // le terminal affiche bien un prompt, mais n'accepte plus rien.
+                .id(session.id)
         } else {
             launcher
         }
@@ -97,6 +147,17 @@ struct TerminalPaneView: View {
                 state.focus(cell.id)
             }
             .controlSize(.small)
+
+            if !hosts.hosts.isEmpty {
+                Menu("Se connecter à…") {
+                    ForEach(hosts.hosts) { host in
+                        Button(host.alias) { state.start(.ssh(alias: host.alias), in: cell.id) }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .controlSize(.small)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -104,10 +165,10 @@ struct TerminalPaneView: View {
 
 /// Insère la `NSView` de SwiftTerm dans la hiérarchie SwiftUI.
 ///
-/// La vue vient de la session et n'est jamais recréée ici : c'est ce qui fait survivre le shell aux
-/// reconstructions de l'arbre SwiftUI.
+/// La vue vient de la session et n'est jamais recréée ici : c'est ce qui fait survivre le processus
+/// aux reconstructions de l'arbre SwiftUI.
 private struct TerminalHostView: NSViewRepresentable {
-    let session: LocalSession
+    let session: TerminalSession
 
     func makeNSView(context: Context) -> TermixTerminalView {
         session.view

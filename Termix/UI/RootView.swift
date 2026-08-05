@@ -3,6 +3,7 @@ import SwiftUI
 /// Contenu d'une fenêtre de workspace : la barre latérale et la grille de terminaux.
 struct RootView: View {
     let layouts: LayoutStore
+    let hosts: HostStore
 
     @State private var state = AppState()
     @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -11,10 +12,10 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(state: state, layouts: layouts)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
+            SidebarView(state: state, layouts: layouts, hosts: hosts)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)
         } detail: {
-            GridView(state: state)
+            GridView(state: state, hosts: hosts)
                 .background(Color(nsColor: .underPageBackgroundColor))
         }
         .frame(minWidth: 760, minHeight: 440)
@@ -29,6 +30,7 @@ struct RootView: View {
             }
         }
         .onAppear {
+            state.hosts = hosts
             state.bootstrap()
             // Le terminal ne peut devenir premier répondant qu'une fois la fenêtre en place.
             DispatchQueue.main.async {

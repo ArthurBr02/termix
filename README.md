@@ -8,8 +8,9 @@ L'objectif tient en une phrase : **ouvrir un workspace enregistré doit remettre
 clic, la grille et les sessions** — sans repayer à chaque fois le coût d'ouvrir N terminaux, de se
 reconnecter à N machines et de se replacer dans les bons répertoires.
 
-> État : **jalon J1 en cours**. L'app est utilisable au quotidien comme terminal local multi-panes.
-> SSH et SFTP arrivent en J2 et J3 (voir [Feuille de route](#feuille-de-route)).
+> État : **jalon J2 en cours**. L'app est utilisable au quotidien : terminaux locaux et sessions SSH
+> dans une grille malléable, hôtes lus depuis `~/.ssh/config`, reconnexion automatique. Les
+> workspaces et le SFTP restent à faire (voir [Feuille de route](#feuille-de-route)).
 
 ---
 
@@ -106,13 +107,15 @@ Termix/
   App/         TermixApp, AppState, WindowController, Commands
   Grid/        GridEngine, GridGeometry, GridLayout, GridView,
                GridDividerView, LayoutStore, LayoutThumbnail
-  Terminal/    TerminalPaneView, LocalSession, SessionManager,
+  Terminal/    TerminalPaneView, TerminalSession, SessionManager,
                TermixTerminalView, ProcessDirectory, OSC7Parser
-  SSH/         (J2)
+  SSH/         SSHConfig, SSHConfigParser, SSHConfigWriter,
+               ManagedHost, HostStore
   SFTP/        (J3)
-  UI/          RootView, SidebarView
+  UI/          RootView, SidebarView, HostEditor
   Support/     JSONStore, AppLogger
-TermixTests/   GridEngineTests, GridGeometryTests, OSC7ParserTests, JSONStoreTests
+TermixTests/   GridEngineTests, GridGeometryTests, OSC7ParserTests,
+               JSONStoreTests, SSHConfigParserTests, SSHConfigWriterTests
 ```
 
 Le projet utilise les **groupes synchronisés** d'Xcode 16+ : tout fichier déposé dans `Termix/` ou
@@ -181,8 +184,8 @@ l'app de servir de terminal.
 | Jalon | Contenu | État |
 |---|---|---|
 | **J0** | Projet, dépendances, signature, spikes OSC 7 et onglets natifs | ✅ |
-| **J1** | Grille, terminaux locaux, dispositions enregistrées | 🚧 |
-| **J2** | `ssh_config`, hôtes, sessions SSH, workspaces, reconnexion | ⏳ |
+| **J1** | Grille, terminaux locaux, dispositions enregistrées | ✅ |
+| **J2** | `ssh_config`, hôtes, sessions SSH, workspaces, reconnexion | 🚧 |
 | **J3** | SFTP, transferts, drag & drop, édition distante | ⏳ |
 | **J4** | Broadcast d'entrée, garde-fou production, palette de commandes, snippets | ⏳ |
 
