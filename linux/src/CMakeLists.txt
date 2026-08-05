@@ -9,6 +9,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 # Types purs et persistance. Aucune dépendance d'interface — voir la règle 6 du CLAUDE.md racine.
 add_library(termix_core
     support/Result.cpp
+    support/Uuid.cpp
     terminal/Osc7Parser.cpp
     terminal/TypedLine.cpp
 )

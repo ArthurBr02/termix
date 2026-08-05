@@ -12,6 +12,7 @@ add_executable(termix_tests
     Osc7ParserTests.cpp
     ResultTests.cpp
     TypedLineTests.cpp
+    UuidTests.cpp
 )
 
 target_link_libraries(termix_tests PRIVATE termix_core Catch2::Catch2WithMain)
