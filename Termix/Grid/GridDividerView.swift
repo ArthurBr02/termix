@@ -21,6 +21,11 @@ struct GridDividerView: View {
         let thickness = GridMetrics.dividerHitSize
         let length = crossExtent
 
+        // L'ordre compte : `position` rend la vue plein cadre et n'y place que son contenu. Tout
+        // ce qui est accroché **après** vise donc la grille entière — les séparateurs se
+        // recouvraient tous, et le dernier de la pile captait le survol et le glissement de
+        // n'importe quel point. Survol, curseur et geste restent sur la capsule ; seule la
+        // position vient après.
         Rectangle()
             .fill(Color.accentColor.opacity(isActive ? 0.55 : 0))
             .frame(
@@ -28,8 +33,7 @@ struct GridDividerView: View {
                 height: isVertical ? length : thickness
             )
             .clipShape(.capsule)
-            .contentShape(.rect)
-            .position(x: center.x, y: center.y)
+            .contentShape(.capsule)
             .onHover { isHovering = $0 }
             .onContinuousHover { phase in
                 // Le curseur de redimensionnement n'existe qu'en AppKit.
@@ -42,6 +46,7 @@ struct GridDividerView: View {
             }
             .gesture(drag(isVertical: isVertical))
             .animation(.easeOut(duration: 0.12), value: isActive)
+            .position(x: center.x, y: center.y)
     }
 
     private func drag(isVertical: Bool) -> some Gesture {

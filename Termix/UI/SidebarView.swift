@@ -7,8 +7,41 @@ struct SidebarView: View {
     let hosts: HostStore
     let workspaces: WorkspaceStore
     let snippets: SnippetStore
+    let preferences: PreferencesStore
     /// Ouvre un workspace dans un nouvel onglet.
     let openInNewTab: (Workspace) -> Void
+
+    /// Filtre commun à toutes les sections.
+    @State private var query = ""
+    /// Ligne sélectionnée, pour que la barre latérale dise ce qui est en cours.
+    @State private var selection: SidebarItem?
+
+    /// Ce qu'une ligne de la barre latérale désigne.
+    enum SidebarItem: Hashable {
+        case workspace(UUID)
+        case host(UUID)
+        case snippet(UUID)
+        case layout(UUID)
+    }
+
+    /// Ouvre ce que désigne une ligne.
+    ///
+    /// Le simple clic ne fait que sélectionner : les lignes étaient des `Button`, qui dans une
+    /// `List` mangent le premier clic et brouillent le clic droit — d'où les clics répétés. Le
+    /// contenu est désormais nu, la `List` gère surbrillance, clic droit et clavier, et
+    /// l'ouverture se fait au double-clic ou sur Entrée, comme partout ailleurs sur macOS.
+    private func perform(_ item: SidebarItem) {
+        switch item {
+        case let .workspace(id):
+            if let workspace = workspaces[id] { state.open(workspace) }
+        case let .host(id):
+            state.openHost(id)
+        case let .snippet(id):
+            if let snippet = snippets[id] { state.requestSnippet(snippet) }
+        case let .layout(id):
+            if let layout = layouts.layouts.first(where: { $0.id == id }) { state.apply(layout) }
+        }
+    }
 
     @State private var renamingLayout: GridLayout?
     @State private var layoutName = ""
@@ -21,14 +54,27 @@ struct SidebarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        List {
+        List(selection: $selection) {
             workspacesSection
             hostsSection
             snippetsSection
             layoutsSection
             problemsSection
+            if isSearching, !hasAnyResult {
+                Text("Rien ne correspond à « \(query) »")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .listStyle(.sidebar)
+        .searchable(text: $query, placement: .sidebar, prompt: "Filtrer")
+        .onKeyPress(.return) {
+            guard let selection else { return .ignored }
+            perform(selection)
+            return .handled
+        }
         .sheet(item: $editingSnippet) { target in
             SnippetEditor(existing: target.snippet, snippets: snippets)
         }
@@ -91,24 +137,98 @@ struct SidebarView: View {
         }
     }
 
+    // MARK: - Filtre et repli
+
+    private var isSearching: Bool { !query.trimmed.isEmpty }
+
+    /// Vrai si l'un des champs correspond à la saisie. Le même classement approximatif que la
+    /// palette : on cherche « px1 » sans se demander si on tape un nom ou une adresse.
+    private func matches(_ fields: String?...) -> Bool {
+        guard isSearching else { return true }
+        return fields.contains { field in
+            guard let field else { return false }
+            return FuzzyMatch.score(query.trimmed, in: field) != nil
+        }
+    }
+
+    private var filteredWorkspaces: [Workspace] {
+        workspaces.workspaces.filter { matches($0.name) }
+    }
+
+    private var filteredHosts: [TermixHost] {
+        hosts.hosts.filter { matches($0.name, $0.subtitle, $0.note) }
+    }
+
+    private var filteredSnippets: [Snippet] {
+        snippets.snippets.filter { matches($0.name, $0.body, $0.note) }
+    }
+
+    private var filteredLayouts: [GridLayout] {
+        layouts.layouts.filter { matches($0.name) }
+    }
+
+    private var hasAnyResult: Bool {
+        !filteredWorkspaces.isEmpty || !filteredHosts.isEmpty
+            || !filteredSnippets.isEmpty || !filteredLayouts.isEmpty
+    }
+
+    /// Une section repliée le reste d'un lancement à l'autre — mais une recherche déplie tout :
+    /// masquer un résultat derrière un triangle fermé donnerait « rien ne correspond » à tort.
+    private func isExpanded(_ identifier: String) -> Bool {
+        isSearching || !preferences.collapsedSidebarSections.contains(identifier)
+    }
+
+    private func toggle(_ identifier: String) {
+        guard !isSearching else { return }
+        let collapsed = preferences.collapsedSidebarSections.contains(identifier)
+        Task { await preferences.setSidebarSection(identifier, collapsed: !collapsed) }
+    }
+
+    /// En-tête de section : chevron **toujours affiché**, pas seulement au survol comme le fait le
+    /// repli natif de `Section(isExpanded:)` — un bouton qu'on ne voit pas n'existe pas.
+    private func sectionHeader(
+        _ title: String, identifier: String, @ViewBuilder trailing: () -> some View = { EmptyView() }
+    ) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: isExpanded(identifier) ? "chevron.down" : "chevron.forward")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 10)
+            Text(title)
+            Spacer(minLength: 4)
+            trailing()
+        }
+        .contentShape(.rect)
+        .onTapGesture { toggle(identifier) }
+        .help(isSearching
+              ? "Une recherche est en cours : toutes les sections sont dépliées"
+              : (isExpanded(identifier) ? "Replier la section" : "Déplier la section"))
+    }
+
     // MARK: - Workspaces
 
     private var workspacesSection: some View {
-        Section("Workspaces") {
+        Section {
+            if isExpanded("workspaces") {
             if workspaces.workspaces.isEmpty {
                 Text("Aucun workspace. Cmd+Maj+S pour enregistrer celui-ci.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(workspaces.workspaces) { workspace in
+            ForEach(filteredWorkspaces) { workspace in
                 WorkspaceRow(
                     workspace: workspace,
                     isCurrent: state.workspace?.id == workspace.id,
-                    missingHosts: workspace.referencedHostIDs.filter { hosts[$0] == nil }.count,
-                    open: { state.open(workspace) }
+                    missingHosts: workspace.referencedHostIDs.filter { hosts[$0] == nil }.count
                 )
+                .tag(SidebarItem.workspace(workspace.id))
+                // `simultaneousGesture` et non `onTapGesture` : ce dernier consomme le clic, et
+                // la `List` ne verrait plus passer la sélection. Là, les deux ont lieu.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    perform(.workspace(workspace.id))
+                })
                 .contextMenu {
                     Button("Ouvrir ici") { state.open(workspace) }
                     Button("Ouvrir dans un onglet") { openInNewTab(workspace) }
@@ -130,6 +250,9 @@ struct SidebarView: View {
                     }
                 }
             }
+            }
+        } header: {
+            sectionHeader("Workspaces", identifier: "workspaces")
         }
     }
 
@@ -137,15 +260,20 @@ struct SidebarView: View {
 
     private var hostsSection: some View {
         Section {
+            if isExpanded("hosts") {
             if hosts.hosts.isEmpty {
                 Text("Aucun hôte. Utilisez « + » pour en créer un.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(hosts.hosts) { host in
-                HostRow(host: host) { state.openHost(host.id) }
+            ForEach(filteredHosts) { host in
+                HostRow(host: host)
+                    .tag(SidebarItem.host(host.id))
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        perform(.host(host.id))
+                    })
                     .contextMenu {
                         Button("Ouvrir dans ce pane") { state.openHost(host.id) }
                         Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
@@ -173,10 +301,9 @@ struct SidebarView: View {
                         ))
                     }
             }
+            }
         } header: {
-            HStack {
-                Text("Hôtes")
-                Spacer()
+            sectionHeader("Hôtes", identifier: "hosts") {
                 Button {
                     editingHost = HostEditorTarget(host: nil)
                 } label: {
@@ -192,15 +319,20 @@ struct SidebarView: View {
 
     private var snippetsSection: some View {
         Section {
+            if isExpanded("snippets") {
             if snippets.snippets.isEmpty {
                 Text("Aucun snippet. Utilisez « + » pour en créer un.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(snippets.snippets) { snippet in
-                SnippetRow(snippet: snippet) { state.requestSnippet(snippet) }
+            ForEach(filteredSnippets) { snippet in
+                SnippetRow(snippet: snippet)
+                    .tag(SidebarItem.snippet(snippet.id))
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        perform(.snippet(snippet.id))
+                    })
                     .contextMenu {
                         Button("Envoyer…") { state.requestSnippet(snippet) }
                         Divider()
@@ -216,10 +348,9 @@ struct SidebarView: View {
                         }
                     }
             }
+            }
         } header: {
-            HStack {
-                Text("Snippets")
-                Spacer()
+            sectionHeader("Snippets", identifier: "snippets") {
                 Button {
                     editingSnippet = SnippetEditorTarget(snippet: nil)
                 } label: {
@@ -234,16 +365,21 @@ struct SidebarView: View {
     // MARK: - Dispositions
 
     private var layoutsSection: some View {
-        Section("Dispositions") {
+        Section {
+            if isExpanded("layouts") {
             if layouts.layouts.isEmpty {
                 Text("Aucune disposition enregistrée")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(layouts.layouts) { layout in
-                LayoutRow(layout: layout) { state.apply(layout) }
+            ForEach(filteredLayouts) { layout in
+                LayoutRow(layout: layout)
+                    .tag(SidebarItem.layout(layout.id))
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        perform(.layout(layout.id))
+                    })
                     .contextMenu {
                         Button("Appliquer") { state.apply(layout) }
                         Button("Renommer…") {
@@ -256,6 +392,9 @@ struct SidebarView: View {
                         }
                     }
             }
+            }
+        } header: {
+            sectionHeader("Dispositions", identifier: "layouts")
         }
     }
 
@@ -274,7 +413,7 @@ struct SidebarView: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
             }
@@ -303,12 +442,10 @@ private struct WorkspaceRow: View {
     let isCurrent: Bool
     /// Hôtes référencés qui n'existent plus : les panes concernés s'ouvriront orphelins.
     let missingHosts: Int
-    let open: () -> Void
 
     @State private var isPreviewing = false
 
     var body: some View {
-        Button(action: open) {
             HStack(spacing: 8) {
                 LayoutThumbnail(layout: workspace.layout)
                     .frame(width: 34, height: 24)
@@ -327,41 +464,37 @@ private struct WorkspaceRow: View {
                         Text("\(workspace.paneCount) panes")
                         if missingHosts > 0 {
                             Text("· \(missingHosts) hôte(s) manquant(s)")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Color.orange)
                         }
                     }
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
-        // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session de
-        // glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
-        .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
-        .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
-            VStack(spacing: 6) {
-                LayoutThumbnail(layout: workspace.layout, lineWidth: 1.5, cornerRadius: 4)
-                    .frame(width: 180, height: 120)
-                Text(workspace.name).font(.caption)
+            // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
+            // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session
+            // de glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
+            .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
+            .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
+                VStack(spacing: 6) {
+                    LayoutThumbnail(layout: workspace.layout, lineWidth: 1.5, cornerRadius: 4)
+                        .frame(width: 180, height: 120)
+                    Text(workspace.name).font(.caption)
+                }
+                .padding(10)
             }
-            .padding(10)
-        }
     }
 }
 
 private struct HostRow: View {
     let host: TermixHost
-    let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
             HStack(spacing: 8) {
                 Image(systemName: host.symbolName ?? "server.rack")
-                    .foregroundStyle(host.isProduction ? .red : .secondary)
+                    .foregroundStyle(host.isProduction ? Color.red : Color.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -375,28 +508,24 @@ private struct HostRow: View {
                     }
                     Text(host.subtitle)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help(host.note ?? host.subtitle)
+            .help(host.note ?? host.subtitle)
     }
 }
 
 private struct SnippetRow: View {
     let snippet: Snippet
-    let send: () -> Void
 
     var body: some View {
-        Button(action: send) {
             HStack(spacing: 8) {
                 Image(systemName: "text.append")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -411,28 +540,24 @@ private struct SnippetRow: View {
                     }
                     Text(snippet.body)
                         .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help(snippet.note ?? snippet.body)
+            .help(snippet.note ?? snippet.body)
     }
 }
 
 /// Une ligne de disposition : vignette compacte, et aperçu agrandi au survol.
 private struct LayoutRow: View {
     let layout: GridLayout
-    let apply: () -> Void
 
     @State private var isPreviewing = false
 
     var body: some View {
-        Button(action: apply) {
             HStack(spacing: 8) {
                 LayoutThumbnail(layout: layout)
                     .frame(width: 34, height: 24)
@@ -441,25 +566,23 @@ private struct LayoutRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text("\(layout.cells.count) panes")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
-        // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session de
-        // glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
-        .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
-        .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
-            VStack(spacing: 6) {
-                LayoutThumbnail(layout: layout, lineWidth: 1.5, cornerRadius: 4)
-                    .frame(width: 180, height: 120)
-                Text(layout.name).font(.caption)
+            // Un survol bouton enfoncé est un glisser, pas un survol. Présenter un popover à ce
+            // moment-là le fait ordonner comme fenêtre enfant pendant qu'AppKit démonte la session
+            // de glisser — et si un dépôt vient d'ouvrir une feuille, l'app meurt sur une exception.
+            .onHover { isPreviewing = $0 && NSEvent.pressedMouseButtons == 0 }
+            .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
+                VStack(spacing: 6) {
+                    LayoutThumbnail(layout: layout, lineWidth: 1.5, cornerRadius: 4)
+                        .frame(width: 180, height: 120)
+                    Text(layout.name).font(.caption)
+                }
+                .padding(10)
             }
-            .padding(10)
-        }
     }
 }
 

@@ -90,6 +90,7 @@ struct RootView: View {
                 hosts: hosts,
                 workspaces: workspaces,
                 snippets: snippets,
+                preferences: preferences,
                 openInNewTab: { openWindow(value: $0.id) }
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)

@@ -7,6 +7,9 @@ struct PreferencesDocument: StoredDocument {
 
     var schemaVersion: Int = Self.currentSchemaVersion
     var dangerRules: [DangerRule] = DangerRule.builtIn
+    /// Sections repliées de la barre latérale. **Optionnel à dessein** : un champ obligatoire
+    /// ajouté après coup rendrait illisibles les fichiers déjà écrits, faute de clé à décoder.
+    var collapsedSidebarSections: [String]?
 }
 
 /// Les réglages de l'application, partagés par toutes les fenêtres.
@@ -14,6 +17,8 @@ struct PreferencesDocument: StoredDocument {
 @Observable
 final class PreferencesStore {
     private(set) var dangerRules: [DangerRule] = DangerRule.builtIn
+    /// Sections repliées de la barre latérale, par leur identifiant.
+    private(set) var collapsedSidebarSections: Set<String> = []
     private(set) var lastError: String?
 
     @ObservationIgnored private let store: JSONStore
@@ -30,6 +35,7 @@ final class PreferencesStore {
         do {
             let document = try await store.load(PreferencesDocument.self)
             dangerRules = Self.merged(document?.dangerRules ?? DangerRule.builtIn)
+            collapsedSidebarSections = Set(document?.collapsedSidebarSections ?? [])
             lastError = nil
         } catch {
             dangerRules = DangerRule.builtIn
@@ -79,9 +85,22 @@ final class PreferencesStore {
         await persist()
     }
 
+    /// Replie ou déplie une section de la barre latérale.
+    func setSidebarSection(_ identifier: String, collapsed: Bool) async {
+        if collapsed {
+            collapsedSidebarSections.insert(identifier)
+        } else {
+            collapsedSidebarSections.remove(identifier)
+        }
+        await persist()
+    }
+
     private func persist() async {
         do {
-            try await store.save(PreferencesDocument(dangerRules: dangerRules))
+            try await store.save(PreferencesDocument(
+                dangerRules: dangerRules,
+                collapsedSidebarSections: collapsedSidebarSections.sorted()
+            ))
             lastError = nil
         } catch {
             lastError = String(describing: error)
