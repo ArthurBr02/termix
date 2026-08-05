@@ -50,17 +50,19 @@ Termix/
   App/         TermixApp, AppState, WindowController, Commands
   Grid/        GridEngine, GridView, GridDividerView, LayoutThumbnail
   Terminal/    TerminalPaneView, TerminalSession, SessionManager, TermixTerminalView,
-               ProcessDirectory, OSC7Parser, InputBroadcaster, DangerGuard
-  SSH/         TermixHost, SSHCommandBuilder, HostStore
+               ProcessDirectory, OSC7Parser, PaneNotices, InputBroadcaster, TypedLine, DangerGuard
+  SSH/         TermixHost, SSHCommandBuilder, HostStore, ControlChannel, ControlSocket
   SFTP/        SFTPWire, SFTPTransport, SFTPService, FileBrowserView, TransferQueue,
                RemoteEditSession
-  UI/          SidebarView, CommandPalette, HostEditor, WorkspaceEditor, Preferences
-  Support/     JSONStore, Keychain, AppLogger
+  Snippets/    Snippet, SnippetTemplate, SnippetStore
+  UI/          RootView, SidebarView, CommandPalette, HostEditor, SnippetEditor, Preferences
+  Support/     JSONStore, PreferencesStore, ProcessRunner, FuzzyMatch, AppLogger
 Tests/
 ```
 
-`GridEngine`, `SSHCommandBuilder`, `OSC7Parser`, `SFTPWire` et `DangerGuard` sont des **types purs,
-sans import SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement — ne pas y faire fuiter d'UI.
+`GridEngine`, `SSHCommandBuilder`, `OSC7Parser`, `SFTPWire`, `DangerGuard`, `TypedLine`,
+`SnippetTemplate` et `FuzzyMatch` sont des **types purs, sans import SwiftUI ni AppKit**. C'est ce
+qui les rend testables unitairement — ne pas y faire fuiter d'UI.
 
 ## Règles non négociables
 
@@ -101,3 +103,9 @@ sans import SwiftUI ni AppKit**. C'est ce qui les rend testables unitairement �
 - **Onglets natifs sous SwiftUI** : support partiel, prévoir `NSWindow.tabbingMode` /
   `tabbingIdentifier` via AppKit.
 - **Rendu SwiftTerm en CoreText** : mesurer avec 8 panes actifs avant d'empiler les fonctionnalités.
+- **Groupes de menus SwiftUI** : `CommandGroup(after: .saveItem)` ne produit rien ici — Termix n'est
+  pas une app à documents, ce groupe est vide et son contenu est jeté sans avertissement. Une entrée
+  de menu se vérifie sur l'app lancée (l'API d'accessibilité suffit), pas au compilateur.
+- **Surcharger SwiftTerm** : `keyDown` et `becomeFirstResponder` sont `public override`, donc
+  inaccessibles hors module. Pour la saisie, le point d'entrée est
+  `LocalProcessTerminalView.send(source:data:)`, qui est `open`.
