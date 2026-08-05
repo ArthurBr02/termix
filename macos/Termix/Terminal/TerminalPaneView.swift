@@ -242,9 +242,7 @@ struct TerminalPaneView: View {
             HStack(spacing: 8) {
                 if !hosts.hosts.isEmpty {
                     Menu("Réassigner à…") {
-                        ForEach(hosts.hosts) { host in
-                            Button(host.name) { state.reassignOrphan(cell.id, to: host.id) }
-                        }
+                        hostMenuContent { state.reassignOrphan(cell.id, to: $0) }
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
@@ -272,9 +270,7 @@ struct TerminalPaneView: View {
 
             if !hosts.hosts.isEmpty {
                 Menu("Se connecter à…") {
-                    ForEach(hosts.hosts) { host in
-                        Button(host.name) { state.openHost(host.id, in: cell.id) }
-                    }
+                    hostMenuContent { state.openHost($0, in: cell.id) }
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -282,6 +278,31 @@ struct TerminalPaneView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Plat tant que rien n'est rangé, en sous-menus dès qu'une catégorie existe.
+    @ViewBuilder
+    private func hostMenuContent(_ select: @escaping (UUID) -> Void) -> some View {
+        if hosts.categories.isEmpty {
+            ForEach(hosts.hosts) { host in
+                Button(host.name) { select(host.id) }
+            }
+        } else {
+            ForEach(hosts.categories, id: \.self) { category in
+                Menu(category) {
+                    ForEach(hosts.hosts(in: category)) { host in
+                        Button(host.name) { select(host.id) }
+                    }
+                }
+            }
+            let loose = hosts.hosts(in: nil)
+            if !loose.isEmpty {
+                Divider()
+                ForEach(loose) { host in
+                    Button(host.name) { select(host.id) }
+                }
+            }
+        }
     }
 }
 

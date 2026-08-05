@@ -98,6 +98,13 @@ final class CronHistoryStore {
         await persist()
     }
 
+    func snapshot() -> CronHistoryDocument { CronHistoryDocument(entries: entries) }
+
+    func adopt(_ document: CronHistoryDocument) async {
+        entries = document.entries
+        await persist()
+    }
+
     private func persist() async {
         do {
             try await store.save(CronHistoryDocument(entries: entries))

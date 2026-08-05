@@ -805,6 +805,15 @@ final class AppState {
         focusSoon(cellID)
     }
 
+    /// Hôtes auxquels un pane est actuellement connecté, orphelins compris.
+    var liveHostIDs: Set<UUID> {
+        var result = Set(sessions.sessions.values.compactMap { $0.kind.target?.hostID })
+        for cellID in orphans.keys {
+            if let hostID = orphanHostID(cellID) { result.insert(hostID) }
+        }
+        return result
+    }
+
     /// Nom de l'hôte manquant d'un pane orphelin, pour l'afficher.
     func orphanHostID(_ cellID: UUID) -> UUID? {
         guard case let .ssh(hostID) = orphans[cellID]?.content else { return nil }

@@ -47,6 +47,14 @@ final class SnippetStore {
         await persist()
     }
 
+    func snapshot() -> SnippetsDocument { SnippetsDocument(snippets: snippets) }
+
+    func adopt(_ document: SnippetsDocument) async {
+        snippets = document.snippets
+        sort()
+        await persist()
+    }
+
     private func sort() {
         snippets.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

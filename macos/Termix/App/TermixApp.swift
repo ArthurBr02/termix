@@ -10,6 +10,26 @@ struct TermixApp: App {
     @State private var snippets = SnippetStore()
     @State private var preferences = PreferencesStore()
     @State private var cronHistory = CronHistoryStore()
+    @State private var transfer: ConfigTransfer
+
+    init() {
+        let layouts = LayoutStore()
+        let hosts = HostStore()
+        let workspaces = WorkspaceStore()
+        let snippets = SnippetStore()
+        let preferences = PreferencesStore()
+        let cronHistory = CronHistoryStore()
+        _layouts = State(initialValue: layouts)
+        _hosts = State(initialValue: hosts)
+        _workspaces = State(initialValue: workspaces)
+        _snippets = State(initialValue: snippets)
+        _preferences = State(initialValue: preferences)
+        _cronHistory = State(initialValue: cronHistory)
+        _transfer = State(initialValue: ConfigTransfer(
+            layouts: layouts, hosts: hosts, workspaces: workspaces,
+            snippets: snippets, preferences: preferences, cronHistory: cronHistory
+        ))
+    }
 
     var body: some Scene {
         // `WindowGroup(for:)` plutôt qu'un groupe simple : c'est ce qui permet d'ouvrir un
@@ -22,7 +42,8 @@ struct TermixApp: App {
                 hosts: hosts,
                 workspaces: workspaces,
                 snippets: snippets,
-                preferences: preferences
+                preferences: preferences,
+                transfer: transfer
             )
             // Chaque fenêtre de workspace partage le même identifiant d'onglet : c'est ce qui
             // autorise macOS à les regrouper en onglets natifs (voir WindowConfigurator).
@@ -54,7 +75,7 @@ struct TermixApp: App {
         }
 
         Settings {
-            PreferencesView(preferences: preferences)
+            PreferencesView(preferences: preferences, hosts: hosts, transfer: transfer)
         }
     }
 }

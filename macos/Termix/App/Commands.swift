@@ -9,6 +9,8 @@ struct TermixCommands: Commands {
     @FocusedValue(\.appState) private var state
     @FocusedValue(\.layoutSaveRequest) private var saveLayout
     @FocusedValue(\.workspaceSaveRequest) private var saveWorkspace
+    @FocusedValue(\.configImportRequest) private var importConfig
+    @FocusedValue(\.configExportRequest) private var exportConfig
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -40,6 +42,13 @@ struct TermixCommands: Commands {
             Button("Enregistrer la disposition…") { saveLayout?.perform() }
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(saveLayout == nil)
+
+            Divider()
+
+            Button("Exporter la configuration…") { exportConfig?.perform() }
+                .disabled(exportConfig == nil)
+            Button("Importer une configuration…") { importConfig?.perform() }
+                .disabled(importConfig == nil)
         }
 
         CommandMenu("Pane") {

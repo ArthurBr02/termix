@@ -41,6 +41,8 @@ final class HostStore {
 
     /// Crée ou remplace un hôte, puis enregistre.
     func save(_ host: TermixHost) async {
+        var host = host
+        host.category = Self.normalized(host.category)
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
             hosts[index] = host
         } else {
@@ -70,6 +72,52 @@ final class HostStore {
         guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
         hosts[index].isProduction = isProduction
         await persist()
+    }
+
+    // MARK: - Catégories
+
+    /// Rien ne déclare une catégorie : elle naît et meurt avec les hôtes qui la portent.
+    var categories: [String] {
+        var seen: Set<String> = []
+        return hosts
+            .compactMap(\.category)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func hosts(in category: String?) -> [TermixHost] {
+        hosts.filter { $0.category == category }
+    }
+
+    func setCategory(_ category: String?, for id: UUID) async {
+        guard let index = hosts.firstIndex(where: { $0.id == id }) else { return }
+        hosts[index].category = Self.normalized(category)
+        await persist()
+    }
+
+    func rename(category: String, to newName: String) async {
+        guard let target = Self.normalized(newName), target != category else { return }
+        var changed = false
+        for index in hosts.indices where hosts[index].category == category {
+            hosts[index].category = target
+            changed = true
+        }
+        if changed { await persist() }
+    }
+
+    /// Défait le groupe sans toucher à ses hôtes : ils retombent parmi les sans-catégorie.
+    func clearCategory(_ category: String) async {
+        var changed = false
+        for index in hosts.indices where hosts[index].category == category {
+            hosts[index].category = nil
+            changed = true
+        }
+        if changed { await persist() }
+    }
+
+    private static func normalized(_ category: String?) -> String? {
+        guard let trimmed = category?.trimmed, !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 
     /// Hôtes pouvant servir de rebond à `host` : tous les autres, moins ceux qui créeraient un
@@ -148,6 +196,18 @@ final class HostStore {
             AppLogger.ssh.error("socket de contrôle : \(String(describing: error))")
             return nil
         }
+    }
+
+    func snapshot() -> HostsDocument { HostsDocument(hosts: hosts) }
+
+    func adopt(_ document: HostsDocument) async {
+        hosts = document.hosts.map {
+            var host = $0
+            host.category = Self.normalized(host.category)
+            return host
+        }
+        sort()
+        await persist()
     }
 
     private func sort() {

@@ -64,6 +64,13 @@ final class LayoutStore {
         await persist()
     }
 
+    func snapshot() -> LayoutsDocument { LayoutsDocument(layouts: layouts) }
+
+    func adopt(_ document: LayoutsDocument) async {
+        layouts = document.layouts
+        await persist()
+    }
+
     private func persist() async {
         do {
             try await store.save(LayoutsDocument(layouts: layouts))

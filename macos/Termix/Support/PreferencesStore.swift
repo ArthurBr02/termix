@@ -95,6 +95,19 @@ final class PreferencesStore {
         await persist()
     }
 
+    func snapshot() -> PreferencesDocument {
+        PreferencesDocument(
+            dangerRules: dangerRules,
+            collapsedSidebarSections: collapsedSidebarSections.sorted()
+        )
+    }
+
+    func adopt(_ document: PreferencesDocument) async {
+        dangerRules = Self.merged(document.dangerRules)
+        collapsedSidebarSections = Set(document.collapsedSidebarSections ?? [])
+        await persist()
+    }
+
     private func persist() async {
         do {
             try await store.save(PreferencesDocument(

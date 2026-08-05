@@ -68,6 +68,14 @@ final class WorkspaceStore {
         await persist()
     }
 
+    func snapshot() -> WorkspacesDocument { WorkspacesDocument(workspaces: workspaces) }
+
+    func adopt(_ document: WorkspacesDocument) async {
+        workspaces = document.workspaces
+        sort()
+        await persist()
+    }
+
     private func sort() {
         workspaces.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

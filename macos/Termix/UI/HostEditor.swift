@@ -21,6 +21,7 @@ struct HostEditor: View {
     @State private var extraOptions = ""
     @State private var isProduction = false
     @State private var note = ""
+    @State private var category = ""
     @State private var showsAdvanced = false
     @State private var validationError: String?
 
@@ -48,6 +49,27 @@ struct HostEditor: View {
                     TextField("Adresse", text: $hostName, prompt: Text("192.168.1.10 ou web.example.com"))
                     TextField("Utilisateur", text: $user, prompt: Text("root"))
                     TextField("Port", text: $port, prompt: Text("22"))
+                    LabeledContent("Catégorie") {
+                        HStack(spacing: 6) {
+                            TextField("Catégorie", text: $category, prompt: Text("aucune"))
+                                .labelsHidden()
+                            if !hosts.categories.isEmpty {
+                                Menu {
+                                    Button("Aucune") { category = "" }
+                                    Divider()
+                                    ForEach(hosts.categories, id: \.self) { existing in
+                                        Button(existing) { category = existing }
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .menuStyle(.borderlessButton)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                                .help("Catégories existantes")
+                            }
+                        }
+                    }
                 }
 
                 Section {
@@ -124,6 +146,7 @@ struct HostEditor: View {
         extraOptions = existing.extraOptions.joined(separator: "\n")
         isProduction = existing.isProduction
         note = existing.note ?? ""
+        category = existing.category ?? ""
         showsAdvanced = hasAdvancedSettings
     }
 
@@ -144,7 +167,8 @@ struct HostEditor: View {
             isProduction: isProduction,
             symbolName: existing?.symbolName,
             lastConnected: existing?.lastConnected,
-            note: nonEmpty(note)
+            note: nonEmpty(note),
+            category: nonEmpty(category)
         )
 
         // On valide en construisant vraiment la ligne de commande : l'utilisateur doit voir son

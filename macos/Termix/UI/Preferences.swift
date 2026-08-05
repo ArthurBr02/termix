@@ -3,14 +3,166 @@ import SwiftUI
 /// Réglages de l'application.
 struct PreferencesView: View {
     let preferences: PreferencesStore
+    let hosts: HostStore
+    let transfer: ConfigTransfer
 
     var body: some View {
         TabView {
             DangerRulesSettings(preferences: preferences)
                 .tabItem { Label("Sécurité", systemImage: "exclamationmark.shield") }
+            HostCategoriesSettings(hosts: hosts)
+                .tabItem { Label("Catégories", systemImage: "folder") }
+            DataSettings(transfer: transfer)
+                .tabItem { Label("Données", systemImage: "externaldrive") }
         }
         .frame(width: 560, height: 420)
-        .task { await preferences.load() }
+        .task {
+            await preferences.load()
+            await hosts.load()
+        }
+    }
+}
+
+/// Les catégories d'hôtes. Rien ne s'y crée : une catégorie naît en rangeant un hôte, depuis sa
+/// fiche ou son menu contextuel.
+struct HostCategoriesSettings: View {
+    let hosts: HostStore
+
+    @State private var renaming: CategoryTarget?
+    @State private var dissolving: String?
+    @State private var name = ""
+    @State private var selection: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Une catégorie n'existe qu'à travers les hôtes qui la portent : elle apparaît "
+                 + "quand vous en rangez un, et disparaît quand le dernier la quitte.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            List(selection: $selection) {
+                ForEach(hosts.categories, id: \.self) { category in
+                    HStack {
+                        Image(systemName: "folder")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16)
+                        Text(category)
+                        Spacer(minLength: 8)
+                        Text("\(hosts.hosts(in: category).count) hôte(s)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .tag(category)
+                    .contextMenu {
+                        Button("Renommer…") { startRename(category) }
+                        Button("Dissoudre", role: .destructive) { dissolving = category }
+                    }
+                }
+                if hosts.categories.isEmpty {
+                    Text("Aucune catégorie.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Button("Renommer…") { if let selection { startRename(selection) } }
+                    .disabled(selection == nil)
+                Button("Dissoudre") { dissolving = selection }
+                    .disabled(selection == nil)
+                Spacer()
+                Text("\(hosts.hosts(in: nil).count) hôte(s) sans catégorie")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .sheet(item: $renaming) { target in
+            NameSheet(title: "Renommer la catégorie", name: $name) { newName in
+                Task { await hosts.rename(category: target.name, to: newName) }
+                selection = newName.trimmed.isEmpty ? nil : newName.trimmed
+            }
+        }
+        .confirmationDialog(
+            "Dissoudre « \(dissolving ?? "") » ?",
+            isPresented: .init(get: { dissolving != nil }, set: { if !$0 { dissolving = nil } }),
+            presenting: dissolving
+        ) { category in
+            Button("Dissoudre", role: .destructive) {
+                Task { await hosts.clearCategory(category) }
+                selection = nil
+            }
+        } message: { category in
+            Text("Les \(hosts.hosts(in: category).count) hôte(s) du groupe passent dans "
+                 + "« Sans catégorie ». Aucune fiche n'est supprimée.")
+        }
+    }
+
+    private func startRename(_ category: String) {
+        name = category
+        renaming = CategoryTarget(name: category)
+    }
+}
+
+/// Export et import de la configuration, et où elle est rangée.
+struct DataSettings: View {
+    let transfer: ConfigTransfer
+
+    @State private var pending: PendingImport?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Un export rassemble hôtes, snippets, dispositions, workspaces, préférences et "
+                 + "historique cron dans un seul fichier JSON. Le même fichier se relit sur macOS "
+                 + "comme sur Linux.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button("Exporter la configuration…") { ConfigPanels.exportPanel(transfer) }
+                Button("Importer une configuration…") {
+                    guard let archive = ConfigPanels.pickArchive() else { return }
+                    Task {
+                        pending = PendingImport(archive: archive, current: await transfer.current())
+                    }
+                }
+            }
+
+            if let error = transfer.lastError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Dossier de configuration").font(.callout.weight(.medium))
+                Text(ConfigTransfer.directory.path(percentEncoded: false))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Révéler dans le Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([ConfigTransfer.directory])
+                }
+                .controlSize(.small)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .sheet(item: $pending) { pending in
+            ConfigImportSheet(
+                archive: pending.archive,
+                current: pending.current,
+                transfer: transfer,
+                liveHostIDs: nil
+            )
+        }
     }
 }
 

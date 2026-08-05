@@ -9,6 +9,7 @@ struct RootView: View {
     let workspaces: WorkspaceStore
     let snippets: SnippetStore
     let preferences: PreferencesStore
+    let transfer: ConfigTransfer
 
     @Environment(\.openWindow) private var openWindow
 
@@ -17,6 +18,7 @@ struct RootView: View {
     @State private var naming: NamingRequest?
     @State private var layoutName = ""
     @State private var workspaceName = ""
+    @State private var pendingImport: PendingImport?
 
     /// Feuilles de la fenêtre, réunies sous un seul modificateur.
     ///
@@ -31,6 +33,7 @@ struct RootView: View {
         case naming(NamingRequest)
         case shellIntegration(String)
         case drop(AppState.PendingDrop)
+        case configImport(PendingImport)
 
         var id: String {
             switch self {
@@ -41,6 +44,7 @@ struct RootView: View {
             case let .naming(request): "naming-\(request.rawValue)"
             case .shellIntegration: "shell-integration"
             case let .drop(drop): "drop-\(drop.id)"
+            case let .configImport(pending): "import-\(pending.id)"
             }
         }
     }
@@ -61,6 +65,7 @@ struct RootView: View {
         if let drop = state.pendingDrop { return .drop(drop) }
         if let name = state.shellIntegrationRequest { return .shellIntegration(name) }
         if let naming { return .naming(naming) }
+        if let pendingImport { return .configImport(pendingImport) }
         return nil
     }
 
@@ -77,8 +82,10 @@ struct RootView: View {
             state.pendingDrop = nil
         } else if state.shellIntegrationRequest != nil {
             state.dismissShellIntegration()
-        } else {
+        } else if naming != nil {
             naming = nil
+        } else {
+            pendingImport = nil
         }
     }
 
@@ -168,8 +175,22 @@ struct RootView: View {
             // Sans OSC 7, on ne devine pas le répertoire distant : l'utilisateur le nomme.
             case let .drop(drop):
                 DropDestinationSheet(drop: drop) { state.confirmPendingDrop($0) }
+            case let .configImport(pending):
+                ConfigImportSheet(
+                    archive: pending.archive,
+                    current: pending.current,
+                    transfer: transfer,
+                    liveHostIDs: state.liveHostIDs
+                )
             }
         }
+        .focusedSceneValue(\.configImportRequest, ConfigImportRequest {
+            guard let archive = ConfigPanels.pickArchive() else { return }
+            Task { pendingImport = PendingImport(archive: archive, current: await transfer.current()) }
+        })
+        .focusedSceneValue(\.configExportRequest, ConfigExportRequest {
+            ConfigPanels.exportPanel(transfer)
+        })
         .task(id: workspaceID) {
             state.hosts = hosts
             guard state.workspace == nil, state.sessions.sessions.isEmpty else { return }
@@ -249,12 +270,39 @@ struct WorkspaceSaveRequest: Equatable {
     static func == (lhs: WorkspaceSaveRequest, rhs: WorkspaceSaveRequest) -> Bool { true }
 }
 
+struct ConfigImportRequest: Equatable {
+    let perform: () -> Void
+
+    static func == (lhs: ConfigImportRequest, rhs: ConfigImportRequest) -> Bool { true }
+}
+
+struct ConfigExportRequest: Equatable {
+    let perform: () -> Void
+
+    static func == (lhs: ConfigExportRequest, rhs: ConfigExportRequest) -> Bool { true }
+}
+
+/// Archive choisie mais pas encore appliquée, avec l'état courant figé au moment du choix.
+struct PendingImport: Identifiable {
+    let id = UUID()
+    let archive: ConfigArchive
+    let current: ConfigArchive.Documents
+}
+
 struct FocusedLayoutSaveKey: FocusedValueKey {
     typealias Value = LayoutSaveRequest
 }
 
 struct FocusedWorkspaceSaveKey: FocusedValueKey {
     typealias Value = WorkspaceSaveRequest
+}
+
+struct FocusedConfigImportKey: FocusedValueKey {
+    typealias Value = ConfigImportRequest
+}
+
+struct FocusedConfigExportKey: FocusedValueKey {
+    typealias Value = ConfigExportRequest
 }
 
 extension FocusedValues {
@@ -266,5 +314,15 @@ extension FocusedValues {
     var workspaceSaveRequest: WorkspaceSaveRequest? {
         get { self[FocusedWorkspaceSaveKey.self] }
         set { self[FocusedWorkspaceSaveKey.self] = newValue }
+    }
+
+    var configImportRequest: ConfigImportRequest? {
+        get { self[FocusedConfigImportKey.self] }
+        set { self[FocusedConfigImportKey.self] = newValue }
+    }
+
+    var configExportRequest: ConfigExportRequest? {
+        get { self[FocusedConfigExportKey.self] }
+        set { self[FocusedConfigExportKey.self] = newValue }
     }
 }

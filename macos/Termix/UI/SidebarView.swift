@@ -51,6 +51,10 @@ struct SidebarView: View {
     @State private var deletionCandidate: TermixHost?
     @State private var channelReport: ChannelReport?
     @State private var editingSnippet: SnippetEditorTarget?
+    @State private var renamingCategory: CategoryTarget?
+    @State private var dissolvingCategory: String?
+    @State private var categorizingHost: TermixHost?
+    @State private var categoryName = ""
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -90,6 +94,31 @@ struct SidebarView: View {
         }
         .sheet(item: $editingHost) { target in
             HostEditor(existing: target.host, hosts: hosts)
+        }
+        .sheet(item: $renamingCategory) { target in
+            NameSheet(title: "Renommer la catégorie", name: $categoryName) { name in
+                Task { await hosts.rename(category: target.name, to: name) }
+            }
+        }
+        .sheet(item: $categorizingHost) { host in
+            NameSheet(title: "Ranger « \(host.name) » dans…", name: $categoryName) { name in
+                Task { await hosts.setCategory(name, for: host.id) }
+            }
+        }
+        .confirmationDialog(
+            "Dissoudre « \(dissolvingCategory ?? "") » ?",
+            isPresented: .init(
+                get: { dissolvingCategory != nil },
+                set: { if !$0 { dissolvingCategory = nil } }
+            ),
+            presenting: dissolvingCategory
+        ) { category in
+            Button("Dissoudre", role: .destructive) {
+                Task { await hosts.clearCategory(category) }
+            }
+        } message: { category in
+            Text("Les \(hosts.hosts(in: category).count) hôte(s) du groupe passent dans "
+                 + "« Sans catégorie ». Aucune fiche n'est supprimée.")
         }
         .confirmationDialog(
             "Supprimer « \(deletionCandidate?.name ?? "") » ?",
@@ -156,7 +185,7 @@ struct SidebarView: View {
     }
 
     private var filteredHosts: [TermixHost] {
-        hosts.hosts.filter { matches($0.name, $0.subtitle, $0.note) }
+        hosts.hosts.filter { matches($0.name, $0.subtitle, $0.note, $0.category) }
     }
 
     private var filteredSnippets: [Snippet] {
@@ -258,49 +287,46 @@ struct SidebarView: View {
 
     // MARK: - Hôtes
 
+    /// Les hôtes filtrés, groupés. `nil` est le groupe des sans-catégorie, toujours en dernier.
+    private var hostGroups: [(category: String?, hosts: [TermixHost])] {
+        let visible = filteredHosts
+        var groups = Dictionary(grouping: visible) { $0.category }
+            .filter { $0.key != nil }
+            .map { (category: $0.key, hosts: $0.value) }
+            .sorted { ($0.category ?? "").localizedStandardCompare($1.category ?? "") == .orderedAscending }
+        let loose = visible.filter { $0.category == nil }
+        if !loose.isEmpty { groups.append((category: nil, hosts: loose)) }
+        return groups
+    }
+
+    private func categoryIdentifier(_ category: String?) -> String {
+        "hosts:\(category ?? "#sans")"
+    }
+
     private var hostsSection: some View {
         Section {
             if isExpanded("hosts") {
-            if hosts.hosts.isEmpty {
-                Text("Aucun hôte. Utilisez « + » pour en créer un.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(filteredHosts) { host in
-                HostRow(host: host)
-                    .tag(SidebarItem.host(host.id))
-                    .simultaneousGesture(TapGesture(count: 2).onEnded {
-                        perform(.host(host.id))
-                    })
-                    .contextMenu {
-                        Button("Ouvrir dans ce pane") { state.openHost(host.id) }
-                        Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
-                        Divider()
-                        Button("Explorer les fichiers…") { openWindow(id: FileBrowserWindow.identifier, value: host.id) }
-                        Button("Tâches planifiées…") { openWindow(id: SchedulerWindow.identifier, value: host.id) }
-                        Divider()
-                        Button("Tester le canal de contrôle") { testControlChannel(host) }
-                        Divider()
-                        Button("Modifier…") { editingHost = HostEditorTarget(host: host) }
-                        Button("Dupliquer") {
-                            var copy = host
-                            copy.id = UUID()
-                            copy.name = "\(host.name) (copie)"
-                            copy.lastConnected = nil
-                            Task { await hosts.save(copy) }
-                        }
-                        Button("Supprimer", role: .destructive) { deletionCandidate = host }
-                        Divider()
-                        Toggle("Hôte de production", isOn: .init(
-                            get: { host.isProduction },
-                            set: { value in
-                                Task { await hosts.setProduction(value, for: host.id) }
+                if hosts.hosts.isEmpty {
+                    Text("Aucun hôte. Utilisez « + » pour en créer un.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                // Tant que personne ne range ses hôtes, la section reste exactement ce qu'elle
+                // était : pas de sous-en-tête, pas d'indentation.
+                if hosts.categories.isEmpty {
+                    ForEach(filteredHosts) { host in hostRow(host) }
+                } else {
+                    ForEach(hostGroups, id: \.category) { group in
+                        categoryHeader(group.category, count: group.hosts.count)
+                        if isExpanded(categoryIdentifier(group.category)) {
+                            ForEach(group.hosts) { host in
+                                hostRow(host).padding(.leading, 12)
                             }
-                        ))
+                        }
                     }
-            }
+                }
             }
         } header: {
             sectionHeader("Hôtes", identifier: "hosts") {
@@ -313,6 +339,85 @@ struct SidebarView: View {
                 .help("Nouvel hôte")
             }
         }
+    }
+
+    private func categoryHeader(_ category: String?, count: Int) -> some View {
+        let identifier = categoryIdentifier(category)
+        return HStack(spacing: 4) {
+            Image(systemName: isExpanded(identifier) ? "chevron.down" : "chevron.forward")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .frame(width: 10)
+            Text(category ?? "Sans catégorie")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(category == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+            Text("\(count)")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+        .onTapGesture { toggle(identifier) }
+        .selectionDisabled()
+        .contextMenu {
+            if let category {
+                Button("Renommer…") {
+                    categoryName = category
+                    renamingCategory = CategoryTarget(name: category)
+                }
+                Button("Dissoudre le groupe") { dissolvingCategory = category }
+            }
+        }
+    }
+
+    private func hostRow(_ host: TermixHost) -> some View {
+        HostRow(host: host)
+            .tag(SidebarItem.host(host.id))
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                perform(.host(host.id))
+            })
+            .contextMenu {
+                Button("Ouvrir dans ce pane") { state.openHost(host.id) }
+                Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
+                Divider()
+                Button("Explorer les fichiers…") { openWindow(id: FileBrowserWindow.identifier, value: host.id) }
+                Button("Tâches planifiées…") { openWindow(id: SchedulerWindow.identifier, value: host.id) }
+                Divider()
+                Button("Tester le canal de contrôle") { testControlChannel(host) }
+                Divider()
+                Menu("Catégorie") {
+                    ForEach(hosts.categories, id: \.self) { category in
+                        Toggle(category, isOn: .init(
+                            get: { host.category == category },
+                            set: { _ in
+                                Task { await hosts.setCategory(category, for: host.id) }
+                            }
+                        ))
+                    }
+                    if !hosts.categories.isEmpty { Divider() }
+                    Button("Aucune") { Task { await hosts.setCategory(nil, for: host.id) } }
+                    Button("Nouvelle…") {
+                        categorizingHost = host
+                        categoryName = ""
+                    }
+                }
+                Button("Modifier…") { editingHost = HostEditorTarget(host: host) }
+                Button("Dupliquer") {
+                    var copy = host
+                    copy.id = UUID()
+                    copy.name = "\(host.name) (copie)"
+                    copy.lastConnected = nil
+                    Task { await hosts.save(copy) }
+                }
+                Button("Supprimer", role: .destructive) { deletionCandidate = host }
+                Divider()
+                Toggle("Hôte de production", isOn: .init(
+                    get: { host.isProduction },
+                    set: { value in
+                        Task { await hosts.setProduction(value, for: host.id) }
+                    }
+                ))
+            }
     }
 
     // MARK: - Snippets
@@ -435,6 +540,11 @@ struct ChannelReport: Identifiable {
 struct HostEditorTarget: Identifiable {
     let host: TermixHost?
     var id: String { host?.id.uuidString ?? "#nouveau" }
+}
+
+struct CategoryTarget: Identifiable {
+    let name: String
+    var id: String { name }
 }
 
 private struct WorkspaceRow: View {

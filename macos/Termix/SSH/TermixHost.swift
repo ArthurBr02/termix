@@ -27,6 +27,8 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
     var symbolName: String?
     var lastConnected: Date?
     var note: String?
+    /// Groupe d'appartenance, libre. Aucune catégorie n'existe en dehors des hôtes qui la portent.
+    var category: String?
 
     init(
         id: UUID = UUID(),
@@ -40,7 +42,8 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
         isProduction: Bool = false,
         symbolName: String? = nil,
         lastConnected: Date? = nil,
-        note: String? = nil
+        note: String? = nil,
+        category: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -54,6 +57,7 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
         self.symbolName = symbolName
         self.lastConnected = lastConnected
         self.note = note
+        self.category = category
     }
 
     /// Ce qu'affiche la barre latérale sous le nom.
@@ -68,8 +72,8 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
 
 struct HostsDocument: StoredDocument {
     static let filename = "hosts.json"
-    /// 2 : `lastConnected` passe du nombre à l'ISO-8601.
-    static let currentSchemaVersion = 2
+    /// 3 : `category` facultative. 2 : `lastConnected` passe du nombre à l'ISO-8601.
+    static let currentSchemaVersion = 3
 
     var schemaVersion: Int = Self.currentSchemaVersion
     var hosts: [TermixHost] = []

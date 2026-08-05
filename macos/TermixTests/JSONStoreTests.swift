@@ -184,6 +184,90 @@ struct JSONStoreTests {
         #expect(host.lastConnected == Date(timeIntervalSinceReferenceDate: 721_692_800))
     }
 
+    @Test("Le format de hosts.json version 2 reste lisible, sans catégorie")
+    func decodesPinnedHostsSchemaVersion2() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(
+            """
+            {
+              "hosts" : [
+                {
+                  "extraOptions" : [],
+                  "hostName" : "px1.example",
+                  "id" : "77777777-7777-7777-7777-777777777777",
+                  "isProduction" : true,
+                  "lastConnected" : "2023-11-14T22:13:20Z",
+                  "name" : "PX1",
+                  "user" : "root"
+                }
+              ],
+              "schemaVersion" : 2
+            }
+            """,
+            as: "hosts.json",
+            in: directory
+        )
+
+        let store = JSONStore(directory: directory)
+        let document = try #require(try await store.load(HostsDocument.self))
+        let host = try #require(document.hosts.first)
+        #expect(host.category == nil)
+        #expect(host.isProduction)
+        #expect(host.lastConnected == Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    @Test("Un hosts.json de schéma 2 se relit et se réenregistre en schéma 3")
+    func migratesHostsToSchemaVersion3() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(
+            """
+            {
+              "hosts" : [
+                {
+                  "extraOptions" : [],
+                  "hostName" : "px1.example",
+                  "id" : "77777777-7777-7777-7777-777777777777",
+                  "isProduction" : false,
+                  "name" : "PX1"
+                }
+              ],
+              "schemaVersion" : 2
+            }
+            """,
+            as: "hosts.json",
+            in: directory
+        )
+
+        let store = JSONStore(directory: directory)
+        let loaded = try #require(try await store.load(HostsDocument.self))
+        try await store.save(HostsDocument(hosts: loaded.hosts))
+
+        let text = try String(contentsOf: directory.appending(path: "hosts.json"), encoding: .utf8)
+        #expect(text.contains(#""schemaVersion" : 3"#))
+        // Un champ absent reste absent : `null` ne se lit pas de la même façon des deux côtés.
+        #expect(!text.contains("category"))
+    }
+
+    @Test("La catégorie d'un hôte fait l'aller-retour")
+    func roundTripsHostCategory() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = JSONStore(directory: directory)
+
+        try await store.save(HostsDocument(hosts: [
+            TermixHost(name: "PX1", hostName: "px1.example", category: "Acme"),
+            TermixHost(name: "NAS", hostName: "nas.local"),
+        ]))
+
+        let text = try String(contentsOf: directory.appending(path: "hosts.json"), encoding: .utf8)
+        #expect(text.contains(#""category" : "Acme""#))
+
+        let reloaded = try #require(try await store.load(HostsDocument.self))
+        #expect(reloaded.hosts.map(\.category) == ["Acme", nil])
+    }
+
     @Test("Un workspace de schéma 1 se relit et se réenregistre en schéma 2")
     func migratesWorkspacesToSchemaVersion2() async throws {
         let directory = temporaryDirectory()

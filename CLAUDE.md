@@ -83,7 +83,13 @@ pouvoir être copié d'un Mac vers une machine Linux et revenir. Conséquences :
 - **Nommage** : identifiants et API en **anglais** ; commentaires, documentation et messages
   d'interface en **français**. Les fichiers C++ reprennent le nom de leur homologue Swift
   (`GridEngine.hpp/.cpp` ↔ `GridEngine.swift`), pour que la correspondance reste mécanique.
-- **Commentaires** : expliquer le *pourquoi* d'un choix non évident, pas le *quoi* du code.
+- **Commentaires** : le strict nécessaire, et rien de plus. Un commentaire n'existe que pour un
+  *pourquoi* qui ne se déduit pas du code, il tient sur **une ligne**, et il est rare. Pas de pavé
+  de trois lignes au-dessus de chaque fonction, pas de paraphrase de la ligne suivante, pas de
+  `// MARK:` décoratif, pas de commentaire qui redit le nom de l'identifiant. Le raisonnement long,
+  les alternatives écartées et les pièges rencontrés vont dans le `progress` de la plateforme —
+  c'est précisément à ça qu'il sert. Du code lisible sans commentaire vaut mieux qu'un commentaire
+  qui explique du code illisible.
 - **Erreurs** : typées, avec un message présentable à l'utilisateur. Jamais d'arrêt brutal sur un
   chemin atteignable.
 - **Tests** : obligatoires pour les types purs de la règle 6. Pas de tests d'UI.

@@ -54,8 +54,9 @@ struct CommandPalette: View {
         var all: [Entry] = []
 
         for host in hosts.hosts {
+            let subtitle = host.category.map { "\($0) · \(host.subtitle)" } ?? host.subtitle
             all.append(Entry(
-                id: host.id, kind: .host(host.id), title: host.name, subtitle: host.subtitle,
+                id: host.id, kind: .host(host.id), title: host.name, subtitle: subtitle,
                 symbol: host.symbolName ?? "server.rack", order: order, isProduction: host.isProduction
             ))
             order += 1
