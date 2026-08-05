@@ -8,6 +8,7 @@ struct RootView: View {
     let hosts: HostStore
     let workspaces: WorkspaceStore
     let snippets: SnippetStore
+    let preferences: PreferencesStore
 
     @Environment(\.openWindow) private var openWindow
 
@@ -179,6 +180,8 @@ struct RootView: View {
             await hosts.load()
             await workspaces.load()
             await snippets.load()
+            await preferences.load()
+            state.dangerRules = preferences.dangerRules
 
             if let workspaceID, let workspace = workspaces[workspaceID] {
                 open(workspace)
@@ -191,6 +194,9 @@ struct RootView: View {
             }
             focusInitialPane()
         }
+        // Un motif modifié dans les réglages vaut pour les fenêtres déjà ouvertes : sinon la
+        // protection dépendrait de l'ordre dans lequel on a ouvert ses onglets.
+        .onChange(of: preferences.dangerRules) { state.dangerRules = preferences.dangerRules }
         .onDisappear { state.shutdown() }
     }
 
