@@ -17,13 +17,27 @@ struct TerminalPaneView: View {
         return hosts[hostID]?.isProduction ?? false
     }
 
+    /// Ce pane reçoit ce qui est tapé dans les autres du groupe.
+    private var isBroadcasting: Bool { state.broadcaster.contains(cell.id) }
+
     private var borderColor: Color {
         if isProduction { return .red }
+        if isBroadcasting { return .orange }
         return isFocused ? .accentColor : Color(nsColor: .separatorColor)
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            // Bandeau plutôt qu'une simple icône : la question « où part ce que je tape ? » doit
+            // se répondre d'un coup d'œil, sans lire l'en-tête pane par pane.
+            if isBroadcasting {
+                Text("ÉCOUTE — la saisie est diffusée · Échap pour sortir")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
+                    .background(.orange)
+            }
             header
             Divider()
             content
@@ -103,6 +117,22 @@ struct TerminalPaneView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .help("Pane zoomé — Cmd+Entrée pour revenir à la grille")
+            }
+
+            if session != nil {
+                Button {
+                    state.toggleBroadcast(cell.id)
+                } label: {
+                    Image(systemName: isBroadcasting
+                          ? "antenna.radiowaves.left.and.right"
+                          : "antenna.radiowaves.left.and.right.slash")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(isBroadcasting ? .orange : .secondary)
+                .help(isBroadcasting
+                      ? "Retirer ce pane du groupe d'écoute"
+                      : "Mettre ce pane en écoute de la saisie diffusée")
             }
 
             paneButton("rectangle.split.2x1", help: "Scinder verticalement") {

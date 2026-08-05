@@ -52,6 +52,9 @@ final class TerminalSession: Identifiable {
     /// Invoqué quand le processus se termine, pour que la fenêtre décide d'une reconnexion.
     @ObservationIgnored
     var onExit: ((Int32?) -> Void)?
+    /// Invoqué avec ce que l'utilisateur tape. Renvoyer `false` retient la frappe.
+    @ObservationIgnored
+    var onUserInput: ((ArraySlice<UInt8>) -> Bool)?
 
     /// Ce qu'affiche l'en-tête du pane : le répertoire courant, plus parlant dans une grille que le
     /// titre `user@machine` que posent la plupart des shells.
@@ -87,6 +90,7 @@ final class TerminalSession: Identifiable {
         view.processDelegate = self
         view.onMouseDown = { [weak self] in self?.onActivate?() }
         view.onAttachToWindow = { [weak self] in self?.applyPendingFocus() }
+        view.onUserInput = { [weak self] bytes in self?.onUserInput?(bytes) ?? true }
     }
 
     /// Lance le processus du pane. Sans effet s'il tourne déjà.
@@ -170,12 +174,17 @@ final class TerminalSession: Identifiable {
 
     /// Envoie du texte au processus, terminé par un retour chariot.
     func send(line: String) {
-        view.send(txt: line + "\r")
+        view.forward(text: line + "\r")
     }
 
     /// Insère du texte sans le valider : l'utilisateur voit la commande et décide de l'exécuter.
     func insert(text: String) {
-        view.send(txt: text)
+        view.forward(text: text)
+    }
+
+    /// Rejoue des octets tels quels — copie d'une diffusion, ou frappe retenue puis confirmée.
+    func forward(_ bytes: ArraySlice<UInt8>) {
+        view.forward(bytes)
     }
 
     /// Relit le répertoire du shell dans le noyau.

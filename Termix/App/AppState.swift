@@ -78,6 +78,9 @@ final class AppState {
     func start(_ kind: PaneKind, in cellID: UUID, directory: String? = nil) {
         let session = sessions.start(kind, in: cellID, directory: directory)
         session.onActivate = { [weak self] in self?.focusedCell = cellID }
+        session.onUserInput = { [weak self] bytes in
+            self?.handleInput(bytes, from: cellID) ?? true
+        }
         session.onExit = { [weak self, weak session] code in
             // Remplacer la session d'une cellule tue l'ancienne, dont la sortie arrive après coup.
             // Sans cette vérification d'identité, cette agonie ferait programmer une reconnexion
@@ -201,6 +204,171 @@ final class AppState {
                 notices.dismiss(notice, in: cellID)
             }
         }
+    }
+
+    // MARK: - Diffusion de la saisie et garde-fou
+
+    /// Le groupe de panes qui reçoivent ce qu'on tape ailleurs.
+    let broadcaster = InputBroadcaster()
+
+    /// Motifs jugés dangereux. Viennent des réglages, qui les chargent au lancement.
+    var dangerRules: [DangerRule] = DangerRule.builtIn
+
+    /// Ligne en cours de frappe dans chaque pane, reconstituée à partir des octets tapés.
+    @ObservationIgnored
+    private var typedLines: [UUID: TypedLine] = [:]
+
+    /// Une frappe retenue, en attente d'un avis.
+    struct PendingCommand: Identifiable {
+        let id = UUID()
+        var origin: UUID
+        var targets: [UUID]
+        var line: String
+        var match: DangerGuard.Match
+        /// Les octets exacts qui ont été retenus, rejoués tels quels après confirmation.
+        var payload: [UInt8]
+        /// Machines qui exécuteraient la commande, nommées dans la demande.
+        var machines: [String]
+    }
+
+    var pendingCommand: PendingCommand?
+
+    /// Un groupe d'écoute qui toucherait un hôte de production, en attente d'un avis.
+    struct PendingBroadcast: Identifiable {
+        let id = UUID()
+        var cells: [UUID]
+        var productionNames: [String]
+        var paneCount: Int
+    }
+
+    var pendingBroadcast: PendingBroadcast?
+
+    /// Décide du sort de ce que l'utilisateur vient de taper dans un pane.
+    private func handleInput(_ bytes: ArraySlice<UInt8>, from cellID: UUID) -> Bool {
+        // Échap quitte le mode diffusion. Le coût est assumé : tant que la diffusion est active,
+        // Échap ne parvient plus au programme distant. C'est le prix d'une sortie qu'on peut
+        // atteindre sans réfléchir quand on réalise que la frappe part sur quatre machines.
+        if broadcaster.contains(cellID), bytes.count == 1, bytes.first == 0x1b {
+            broadcaster.stop()
+            notices.post("Diffusion arrêtée", kind: .info, in: cellID)
+            return false
+        }
+
+        let targets = broadcaster.targets(from: cellID)
+
+        var line = typedLines[cellID] ?? TypedLine()
+        let restored = line
+        let completed = line.consume(bytes)
+
+        if let danger = firstDanger(in: completed, over: [cellID] + targets) {
+            // Le tampon est remis dans l'état d'avant la validation : la ligne est toujours au
+            // prompt, et un second Entrée doit reposer la question plutôt que de passer.
+            typedLines[cellID] = restored
+            pendingCommand = PendingCommand(
+                origin: cellID,
+                targets: targets,
+                line: danger.line,
+                match: danger.match,
+                payload: Array(bytes),
+                machines: ([cellID] + targets).compactMap(machineName)
+            )
+            return false
+        }
+
+        typedLines[cellID] = line
+        for target in targets { sessions[target]?.forward(bytes) }
+        return true
+    }
+
+    /// Première ligne dangereuse parmi celles qui viennent d'être validées.
+    ///
+    /// Le contrôle ne s'applique qu'aux machines marquées production : ailleurs, une confirmation
+    /// à chaque `rm -rf` deviendrait un réflexe qu'on valide sans lire — donc inutile le jour où
+    /// elle compte.
+    private func firstDanger(
+        in lines: [String], over cells: [UUID]
+    ) -> (line: String, match: DangerGuard.Match)? {
+        guard cells.contains(where: isProduction) else { return nil }
+        let guardian = DangerGuard(rules: dangerRules)
+        for line in lines {
+            if let match = guardian.evaluate(line) { return (line, match) }
+        }
+        return nil
+    }
+
+    func isProduction(_ cellID: UUID) -> Bool {
+        guard let hostID = sessions[cellID]?.kind.target?.hostID else { return false }
+        return hosts?[hostID]?.isProduction ?? false
+    }
+
+    /// Nom de la machine d'un pane, « ce Mac » pour un shell local.
+    private func machineName(_ cellID: UUID) -> String? {
+        guard let session = sessions[cellID] else { return nil }
+        return session.kind.target?.displayName ?? "ce Mac"
+    }
+
+    /// Rejoue la frappe retenue, sur le pane d'origine et sur le groupe d'écoute.
+    func confirmPendingCommand() {
+        guard let pending = pendingCommand else { return }
+        pendingCommand = nil
+        let bytes = pending.payload[...]
+        sessions[pending.origin]?.forward(bytes)
+        for target in pending.targets { sessions[target]?.forward(bytes) }
+        typedLines[pending.origin] = TypedLine()
+        focusSoon(pending.origin)
+    }
+
+    /// Abandonne l'envoi. La ligne reste au prompt : elle se corrige ou s'efface, personne n'a
+    /// besoin de la retaper.
+    func cancelPendingCommand() {
+        guard let pending = pendingCommand else { return }
+        pendingCommand = nil
+        focusSoon(pending.origin)
+    }
+
+    /// Ajoute ou retire un pane du groupe d'écoute.
+    func toggleBroadcast(_ cellID: UUID) {
+        var next = broadcaster.members
+        if next.contains(cellID) { next.remove(cellID) } else { next.insert(cellID) }
+        request(broadcast: next)
+    }
+
+    /// Met tous les panes de la fenêtre en écoute, ou arrête la diffusion si elle tourne déjà.
+    func toggleBroadcastToAll() {
+        if broadcaster.isActive {
+            broadcaster.stop()
+            return
+        }
+        request(broadcast: Set(layout.cells.map(\.id).filter { sessions[$0] != nil }))
+    }
+
+    func stopBroadcast() {
+        broadcaster.stop()
+    }
+
+    /// Ouvre le groupe, en demandant d'abord si un hôte de production s'y trouve.
+    private func request(broadcast cells: Set<UUID>) {
+        let productionNames = cells.filter(isProduction).compactMap(machineName).sorted()
+        // Déjà confirmé : le groupe actif contient déjà de la production, la question a été posée.
+        let alreadyConfirmed = broadcaster.isActive && broadcaster.members.contains(where: isProduction)
+
+        guard cells.count > 1, !productionNames.isEmpty, !alreadyConfirmed else {
+            broadcaster.set(cells)
+            return
+        }
+        pendingBroadcast = PendingBroadcast(
+            cells: Array(cells), productionNames: productionNames, paneCount: cells.count
+        )
+    }
+
+    func confirmPendingBroadcast() {
+        guard let pending = pendingBroadcast else { return }
+        pendingBroadcast = nil
+        broadcaster.set(pending.cells)
+    }
+
+    func cancelPendingBroadcast() {
+        pendingBroadcast = nil
     }
 
     // MARK: - Hôtes
@@ -413,6 +581,8 @@ final class AppState {
 
     func close(_ cellID: UUID) {
         notices.clear(cellID)
+        broadcaster.forget(cellID)
+        typedLines[cellID] = nil
         reconnectTasks[cellID]?.cancel()
         reconnectTasks[cellID] = nil
         reconnectAttempts[cellID] = nil
@@ -444,6 +614,10 @@ final class AppState {
     /// Les sessions en cours sont réaffectées aux nouvelles cellules dans l'ordre plutôt que
     /// coupées : changer de disposition ne doit pas tuer les shells qui tournent.
     func apply(_ template: GridLayout) {
+        // Les cellules changent d'identifiant : un groupe d'écoute survivant viserait des panes
+        // qui n'existent plus, ou pire, d'autres panes.
+        broadcaster.stop()
+        typedLines.removeAll()
         sessions.remap(from: layout.cells.map(\.id), to: template.cells.map(\.id))
         layout = template
         zoomedCell = nil
@@ -501,6 +675,8 @@ final class AppState {
 
     /// Rouvre un workspace : la grille, puis le contenu de chaque cellule.
     func open(_ workspace: Workspace) {
+        broadcaster.stop()
+        typedLines.removeAll()
         sessions.discardAll()
         for task in reconnectTasks.values { task.cancel() }
         reconnectTasks.removeAll()

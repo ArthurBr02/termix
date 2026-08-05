@@ -15,6 +15,36 @@ final class TermixTerminalView: LocalProcessTerminalView {
     /// focus avant, depuis l'action qui a créé la session, arrive systématiquement trop tôt.
     var onAttachToWindow: (() -> Void)?
 
+    /// Appelé avec ce que l'utilisateur vient de taper, avant que ça parte dans le processus.
+    /// Renvoyer `false` retient la frappe — c'est ainsi qu'une commande dangereuse attend sa
+    /// confirmation, la ligne restant à l'écran pour être corrigée ou validée.
+    var onUserInput: ((ArraySlice<UInt8>) -> Bool)?
+
+    /// Vrai le temps d'un envoi venu de Termix lui-même.
+    private var isForwarding = false
+
+    /// Point de passage unique de tout ce qui va vers le processus : clavier, collage, et les
+    /// rapports de souris. C'est le seul endroit où la diffusion et le contrôle des commandes
+    /// dangereuses peuvent voir la frappe telle que l'utilisateur l'a faite.
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        if !isForwarding, let onUserInput, !onUserInput(data) { return }
+        super.send(source: source, data: data)
+    }
+
+    /// Envoi décidé par Termix — diffusion, snippet, commande confirmée. Il court-circuite
+    /// l'interception : le repasser dedans le ferait rediffuser, ou revérifier ce qui vient
+    /// justement d'être confirmé.
+    func forward(_ bytes: ArraySlice<UInt8>) {
+        isForwarding = true
+        send(data: bytes)
+        isForwarding = false
+    }
+
+    func forward(text: String) {
+        let bytes = [UInt8](text.utf8)
+        forward(bytes[...])
+    }
+
     override func mouseDown(with event: NSEvent) {
         // AppKit ne donne pas le premier répondant sur un simple clic ; sans ça, cliquer dans un
         // pane le met en surbrillance mais les frappes partent ailleurs.

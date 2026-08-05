@@ -59,6 +59,21 @@ struct TermixCommands: Commands {
 
                 Divider()
 
+                Button(state?.broadcaster.isActive == true
+                       ? "Arrêter la diffusion de la saisie"
+                       : "Diffuser la saisie à tous les panes") {
+                    state?.toggleBroadcastToAll()
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+
+                Button("Mettre ce pane en écoute") {
+                    guard let state, let cell = state.focusedCell else { return }
+                    state.toggleBroadcast(cell)
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+
+                Divider()
+
                 Button("Pane à gauche") { state?.moveFocus(.left) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                 Button("Pane à droite") { state?.moveFocus(.right) }

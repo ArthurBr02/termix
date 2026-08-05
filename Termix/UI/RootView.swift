@@ -22,12 +22,16 @@ struct RootView: View {
     /// les feuilles ajoutées ensuite masquent silencieusement les précédentes — c'est ainsi que
     /// l'enregistrement de disposition avait cessé de répondre quand J3 a posé les siennes.
     private enum ActiveSheet: Identifiable {
+        case danger(AppState.PendingCommand)
+        case broadcast(AppState.PendingBroadcast)
         case naming(NamingRequest)
         case shellIntegration(String)
         case drop(AppState.PendingDrop)
 
         var id: String {
             switch self {
+            case let .danger(pending): "danger-\(pending.id)"
+            case let .broadcast(pending): "broadcast-\(pending.id)"
             case let .naming(request): "naming-\(request.rawValue)"
             case .shellIntegration: "shell-integration"
             case let .drop(drop): "drop-\(drop.id)"
@@ -43,6 +47,9 @@ struct RootView: View {
     }
 
     private var activeSheet: ActiveSheet? {
+        // Une frappe retenue passe avant tout le reste : elle bloque le clavier de l'utilisateur.
+        if let pending = state.pendingCommand { return .danger(pending) }
+        if let pending = state.pendingBroadcast { return .broadcast(pending) }
         if let drop = state.pendingDrop { return .drop(drop) }
         if let name = state.shellIntegrationRequest { return .shellIntegration(name) }
         if let naming { return .naming(naming) }
@@ -50,7 +57,11 @@ struct RootView: View {
     }
 
     private func dismissActiveSheet() {
-        if state.pendingDrop != nil {
+        if state.pendingCommand != nil {
+            state.cancelPendingCommand()
+        } else if state.pendingBroadcast != nil {
+            state.cancelPendingBroadcast()
+        } else if state.pendingDrop != nil {
             state.pendingDrop = nil
         } else if state.shellIntegrationRequest != nil {
             state.dismissShellIntegration()
@@ -91,6 +102,18 @@ struct RootView: View {
             set: { if $0 == nil { dismissActiveSheet() } }
         )) { sheet in
             switch sheet {
+            case let .danger(pending):
+                DangerConfirmationSheet(
+                    pending: pending,
+                    confirm: { state.confirmPendingCommand() },
+                    cancel: { state.cancelPendingCommand() }
+                )
+            case let .broadcast(pending):
+                BroadcastConfirmationSheet(
+                    pending: pending,
+                    confirm: { state.confirmPendingBroadcast() },
+                    cancel: { state.cancelPendingBroadcast() }
+                )
             case .naming(.layout):
                 NameSheet(title: "Enregistrer la disposition", name: $layoutName) { name in
                     Task { await layouts.save(state.layout, named: name) }
