@@ -22,6 +22,18 @@ struct TermixCommands: Commands {
                 openWindow(value: UUID())
             }
             .keyboardShortcut("n", modifiers: .command)
+
+            Divider()
+
+            // Rattachés au groupe « nouveau » et non à `.saveItem` : Termix n'est pas une app à
+            // documents, ce groupe-là est vide, et SwiftUI jette silencieusement ce qu'on y
+            // accroche — les deux entrées n'apparaissaient nulle part dans le menu.
+            Button("Enregistrer le workspace…") { saveWorkspace?.perform() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(saveWorkspace == nil)
+            Button("Enregistrer la disposition…") { saveLayout?.perform() }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(saveLayout == nil)
         }
 
         CommandMenu("Pane") {
@@ -57,15 +69,6 @@ struct TermixCommands: Commands {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             }
             .disabled(state == nil)
-        }
-
-        CommandGroup(after: .saveItem) {
-            Button("Enregistrer le workspace…") { saveWorkspace?.perform() }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(saveWorkspace == nil)
-            Button("Enregistrer la disposition…") { saveLayout?.perform() }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(saveLayout == nil)
         }
 
         CommandGroup(after: .textEditing) {
