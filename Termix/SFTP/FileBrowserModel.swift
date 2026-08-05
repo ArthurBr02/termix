@@ -7,6 +7,7 @@ import Foundation
 final class FileBrowserModel {
     let host: TermixHost
     let transfers = TransferQueue()
+    let passphrases = PassphraseVault()
 
     private(set) var remotePath = "."
     private(set) var remoteEntries: [SFTPService.Entry] = []
@@ -41,7 +42,7 @@ final class FileBrowserModel {
 
     init(host: TermixHost, resolve: @escaping @Sendable (UUID) -> TermixHost?) {
         self.host = host
-        service = SFTPService(host: host, resolve: resolve)
+        service = SFTPService(host: host, askPassphrase: passphrases.provider(), resolve: resolve)
         localPath = FileManager.default.homeDirectoryForCurrentUser.path
         reloadLocal()
     }

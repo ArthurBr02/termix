@@ -178,14 +178,6 @@ final class TerminalSession: Identifiable {
         view.send(txt: text)
     }
 
-    /// Écrit un message de Termix dans le terminal, en gris.
-    ///
-    /// Passe par le flux du terminal plutôt que par une bannière SwiftUI : le message reste dans le
-    /// scrollback, à sa place chronologique, et l'utilisateur peut le remonter.
-    func announce(_ message: String) {
-        view.feed(text: "\r\n\u{1B}[2m— \(message)\u{1B}[0m\r\n")
-    }
-
     /// Relit le répertoire du shell dans le noyau.
     ///
     /// Appelé à intervalle régulier par la fenêtre : `cd` ne produit aucun signal observable, et

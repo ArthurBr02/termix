@@ -60,6 +60,12 @@ struct RootView: View {
                 insertInPane: { state.insertInFocusedPane($0) }
             )
         }
+        .sheet(item: Binding(
+            get: { state.passphrases.pending },
+            set: { if $0 == nil { state.passphrases.cancel() } }
+        )) { request in
+            PassphraseSheet(request: request, vault: state.passphrases)
+        }
         // Sans OSC 7, on ne devine pas le répertoire distant : l'utilisateur le nomme.
         .sheet(item: Binding(
             get: { state.pendingDrop },

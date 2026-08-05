@@ -10,6 +10,10 @@ import SwiftUI
 final class AppState {
     private(set) var layout: GridLayout
     let sessions = SessionManager()
+    /// Ce que Termix a à dire, à côté du terminal et jamais dedans.
+    let notices = PaneNotices()
+    /// Passphrases des clés, demandées et retenues par fenêtre.
+    let passphrases = PassphraseVault()
 
     /// Cellule qui reçoit les commandes de menu. Nil juste après une fermeture.
     var focusedCell: UUID?
@@ -142,7 +146,9 @@ final class AppState {
         // interroger le magasin, qui y est isolé.
         let known = hosts?.hosts ?? []
         let service = services[host.id]
-            ?? SFTPService(host: host) { identifier in known.first { $0.id == identifier } }
+            ?? SFTPService(host: host, askPassphrase: passphrases.provider()) { identifier in
+                known.first { $0.id == identifier }
+            }
         services[host.id] = service
         let manager = FileManager.default
 
@@ -153,7 +159,6 @@ final class AppState {
             let name = (path as NSString).lastPathComponent
             let destination = directory.hasSuffix("/") ? "\(directory)\(name)" : "\(directory)/\(name)"
 
-            session.announce("Envoi de \(name) vers \(destination)…")
             let transfer = transfers.enqueue(
                 direction: .upload, name: name, destination: destination
             ) { report in
@@ -163,24 +168,42 @@ final class AppState {
                     try await service.upload(from: path, to: destination, progress: report)
                 }
             }
-            watch(transfer, in: cellID)
+            let notice = notices.post(
+                "Envoi de \(name)",
+                kind: .progress,
+                in: cellID,
+                progress: 0,
+                action: .cancelTransfer(transfer.id)
+            )
+            watch(transfer, notice: notice, in: cellID)
         }
     }
 
     /// Le résultat revient dans le scrollback : c'est là que l'utilisateur regarde, et le message
     /// reste à sa place chronologique.
-    private func watch(_ transfer: TransferQueue.Transfer, in cellID: UUID) {
+    private func watch(_ transfer: TransferQueue.Transfer, notice: UUID, in cellID: UUID) {
         Task { [weak self] in
             while transfer.state == .running {
-                try? await Task.sleep(for: .milliseconds(400))
+                self?.notices.update(notice, in: cellID, progress: transfer.progress)
+                try? await Task.sleep(for: .milliseconds(200))
             }
             guard let self else { return }
             let name = transfer.name
             switch transfer.state {
-            case .finished: sessions[cellID]?.announce("\(name) envoyé.")
-            case .cancelled: sessions[cellID]?.announce("Envoi de \(name) annulé.")
-            case let .failed(reason): sessions[cellID]?.announce("Envoi de \(name) impossible : \(reason)")
-            default: break
+            case .finished:
+                notices.update(
+                    notice, in: cellID, message: "\(name) envoyé", kind: .success,
+                    progress: .some(nil), action: .some(nil)
+                )
+            case .cancelled:
+                notices.dismiss(notice, in: cellID)
+            case let .failed(reason):
+                notices.update(
+                    notice, in: cellID, message: "Envoi de \(name) impossible : \(reason)",
+                    kind: .error, progress: .some(nil), action: .some(nil)
+                )
+            default:
+                notices.dismiss(notice, in: cellID)
             }
         }
     }
@@ -262,7 +285,7 @@ final class AppState {
         // Sortie propre : l'utilisateur a tapé `exit` ou fermé la session côté serveur. On ne
         // relance pas dans son dos — seule une coupure justifie une reconnexion automatique.
         guard code != 0 else {
-            session.announce("Session \(name) terminée.")
+            notices.post("Session \(name) terminée", kind: .info, in: cellID)
             reconnectAttempts[cellID] = nil
             return
         }
@@ -274,9 +297,11 @@ final class AppState {
         }
 
         guard (reconnectAttempts[cellID] ?? 0) < Self.maximumFailedAttempts else {
-            session.announce(
-                "\(name) reste injoignable après \(Self.maximumFailedAttempts) tentatives. "
-                    + "Corrigez la fiche, ou relancez avec « Reconnecter maintenant »."
+            notices.post(
+                "\(name) reste injoignable après \(Self.maximumFailedAttempts) tentatives",
+                kind: .error,
+                in: cellID,
+                action: .reconnectNow
             )
             reconnecting.insert(cellID)
             reconnectAttempts[cellID] = nil
@@ -292,8 +317,11 @@ final class AppState {
         reconnectAttempts[cellID] = attempt + 1
         let delay = Self.reconnectDelays[min(attempt, Self.reconnectDelays.count - 1)]
 
-        sessions[cellID]?.announce(
-            "Connexion à \(name) perdue. Nouvelle tentative dans \(Int(delay)) s."
+        notices.post(
+            "Connexion à \(name) perdue. Nouvelle tentative dans \(Int(delay)) s",
+            kind: .warning,
+            in: cellID,
+            action: .cancelReconnect
         )
         reconnecting.insert(cellID)
 
@@ -319,11 +347,20 @@ final class AppState {
         if let directory, let hosts,
            case let .success(resumed) = hosts.target(for: target.hostID, initialDirectory: directory) {
             arguments = resumed.arguments
-            session.announce("Reconnexion à \(target.displayName), retour dans \(directory)…")
+            notices.post(
+                "Reconnexion à \(target.displayName), retour dans \(directory)…",
+                kind: .info, in: cellID
+            )
         } else {
-            session.announce("Reconnexion à \(target.displayName)…")
+            notices.post("Reconnexion à \(target.displayName)…", kind: .info, in: cellID)
         }
         session.restart(arguments: arguments)
+    }
+
+    /// Annule un transfert depuis son toast.
+    func cancelTransfer(_ id: UUID) {
+        guard let transfer = transfers.transfers.first(where: { $0.id == id }) else { return }
+        transfers.cancel(transfer)
     }
 
     /// Annule la reconnexion d'un pane : la cellule reste, avec son lanceur.
@@ -332,7 +369,7 @@ final class AppState {
         reconnectTasks[cellID] = nil
         reconnectAttempts[cellID] = nil
         reconnecting.remove(cellID)
-        sessions[cellID]?.announce("Reconnexion annulée.")
+        notices.post("Reconnexion annulée", kind: .info, in: cellID)
     }
 
     /// Au réveil du Mac, toutes les sessions SSH sont mortes et les délais en cours n'ont plus de
@@ -380,6 +417,7 @@ final class AppState {
     }
 
     func close(_ cellID: UUID) {
+        notices.clear(cellID)
         reconnectTasks[cellID]?.cancel()
         reconnectTasks[cellID] = nil
         reconnectAttempts[cellID] = nil

@@ -56,6 +56,12 @@ struct FileBrowserView: View {
                 .help("Afficher les fichiers cachés")
             }
         }
+        .sheet(item: Binding(
+            get: { model.passphrases.pending },
+            set: { if $0 == nil { model.passphrases.cancel() } }
+        )) { request in
+            PassphraseSheet(request: request, vault: model.passphrases)
+        }
         .task { await model.connect() }
         .onDisappear { Task { await model.disconnect() } }
         .alert("Nouveau dossier", isPresented: $isCreatingDirectory) {

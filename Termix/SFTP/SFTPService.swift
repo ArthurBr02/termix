@@ -60,6 +60,9 @@ actor SFTPService {
     let host: TermixHost
     private let resolve: @Sendable (UUID) -> TermixHost?
     private let home: String
+    /// Demande une passphrase à l'utilisateur. Sans lui, une clé chiffrée absente du trousseau est
+    /// une impasse — c'est le cas des tests et de la sonde.
+    private let askPassphrase: (@Sendable (String) async -> String?)?
 
     /// `SFTPClient` est `Sendable`, pas `SSHClient` : ce dernier ne sort jamais de la tâche qui le
     /// crée, laquelle vit tant que le flux de maintien n'est pas fermé.
@@ -72,10 +75,12 @@ actor SFTPService {
     init(
         host: TermixHost,
         home: String = FileManager.default.homeDirectoryForCurrentUser.path,
+        askPassphrase: (@Sendable (String) async -> String?)? = nil,
         resolve: @escaping @Sendable (UUID) -> TermixHost?
     ) {
         self.host = host
         self.home = home
+        self.askPassphrase = askPassphrase
         self.resolve = resolve
     }
 
@@ -415,7 +420,7 @@ actor SFTPService {
         }
 
         let port = hop.port ?? 22
-        let credential = try credential(for: hop)
+        let credential = try await credential(for: hop)
         let keys: [String]
         do {
             keys = try await KnownHosts.keys(host: hop.hostName, port: port)
@@ -480,7 +485,7 @@ actor SFTPService {
         }
     }
 
-    private func credential(for hop: TermixHost) throws(ServiceError) -> Credential {
+    private func credential(for hop: TermixHost) async throws(ServiceError) -> Credential {
         let candidates = PrivateKeyFile.candidates(for: hop, home: home)
         guard let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }),
               let text = try? String(contentsOfFile: path, encoding: .utf8)
@@ -493,22 +498,42 @@ actor SFTPService {
             throw .unreadableKey(String(describing: error))
         }
 
-        var passphrase: String?
-        if description.isEncrypted {
-            passphrase = try? Keychain.secret(for: Keychain.passphraseAccount(forKeyAt: path))
-            guard passphrase != nil else { throw .passphraseRequired(keyPath: path) }
+        let user = hop.user ?? NSUserName()
+        guard description.isEncrypted else {
+            return try Self.credential(type: description, user: user, key: text, passphrase: nil)
         }
 
-        let user = hop.user ?? NSUserName()
+        let account = Keychain.passphraseAccount(forKeyAt: path)
+        if let stored = try? Keychain.secret(for: account), !stored.isEmpty,
+           let credential = try? Self.credential(
+               type: description, user: user, key: text, passphrase: stored
+           ) {
+            return credential
+        }
+        // Absente, ou fausse : dans les deux cas la mémorisée ne vaut plus rien.
+        try? Keychain.remove(account)
+
+        guard let askPassphrase, let entered = await askPassphrase(path) else {
+            throw .passphraseRequired(keyPath: path)
+        }
+        return try Self.credential(type: description, user: user, key: text, passphrase: entered)
+    }
+
+    private static func credential(
+        type description: PrivateKeyFile.Description,
+        user: String,
+        key: String,
+        passphrase: String?
+    ) throws(ServiceError) -> Credential {
         let decryptionKey = passphrase.map { Data($0.utf8) }
         do {
             switch description.type {
             case .ed25519:
-                _ = try Curve25519.Signing.PrivateKey(sshEd25519: text, decryptionKey: decryptionKey)
-                return .ed25519(user: user, key: text, passphrase: passphrase)
+                _ = try Curve25519.Signing.PrivateKey(sshEd25519: key, decryptionKey: decryptionKey)
+                return .ed25519(user: user, key: key, passphrase: passphrase)
             case .rsa:
-                _ = try Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: decryptionKey)
-                return .rsa(user: user, key: text, passphrase: passphrase)
+                _ = try Insecure.RSA.PrivateKey(sshRsa: key, decryptionKey: decryptionKey)
+                return .rsa(user: user, key: key, passphrase: passphrase)
             case .ecdsaP256, .ecdsaP384, .ecdsaP521:
                 throw ServiceError.unreadableKey(
                     "Citadel ne sait charger que l'Ed25519 et le RSA, pas "
@@ -520,12 +545,9 @@ actor SFTPService {
         } catch let error as ServiceError {
             throw error
         } catch {
-            // Une passphrase fausse ressort ici : la mémorisée ne vaut plus rien.
-            if description.isEncrypted {
-                try? Keychain.remove(Keychain.passphraseAccount(forKeyAt: path))
-                throw .passphraseRequired(keyPath: path)
-            }
-            throw .unreadableKey(String(describing: error))
+            throw .unreadableKey(
+                description.isEncrypted ? "passphrase refusée" : String(describing: error)
+            )
         }
     }
 

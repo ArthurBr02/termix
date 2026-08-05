@@ -29,6 +29,9 @@ struct TerminalPaneView: View {
             content
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .overlay(alignment: .bottom) {
+            PaneToastStack(cellID: cell.id, state: state)
+        }
         .clipShape(.rect(cornerRadius: 6))
         .overlay {
             RoundedRectangle(cornerRadius: 6)
