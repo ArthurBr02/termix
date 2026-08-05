@@ -213,8 +213,20 @@ final class AppState {
         reconnectTasks[cellID] = nil
         reconnecting.remove(cellID)
         guard let session = sessions[cellID], let target = session.kind.target else { return }
-        session.announce("Reconnexion à \(target.displayName)…")
-        session.restart()
+
+        // Retrouver le répertoire où la session travaillait, quand l'hôte nous l'a annoncé par
+        // OSC 7. Le `cd` voyage dans la commande distante plutôt que d'être tapé après coup : il
+        // ne risque donc pas d'atterrir dans une invite de mot de passe.
+        let directory = session.reportedDirectory?.path
+        var arguments: [String]?
+        if let directory, let hosts,
+           case let .success(resumed) = hosts.target(for: target.hostID, initialDirectory: directory) {
+            arguments = resumed.arguments
+            session.announce("Reconnexion à \(target.displayName), retour dans \(directory)…")
+        } else {
+            session.announce("Reconnexion à \(target.displayName)…")
+        }
+        session.restart(arguments: arguments)
     }
 
     /// Annule la reconnexion d'un pane : la cellule reste, avec son lanceur.
@@ -305,9 +317,148 @@ final class AppState {
         sessions.remap(from: layout.cells.map(\.id), to: template.cells.map(\.id))
         layout = template
         zoomedCell = nil
+        orphans.removeAll()
         focusedCell = template.cells.first?.id
         bootstrap()
         if let focusedCell { sessions[focusedCell]?.focus() }
+    }
+
+    // MARK: - Workspaces
+
+    /// Workspace actuellement ouvert dans la fenêtre, s'il y en a un.
+    private(set) var workspace: Workspace?
+
+    /// Cellules dont le contenu enregistré n'a pas pu être rouvert : l'hôte a disparu depuis.
+    ///
+    /// On ne supprime pas la cellule et on ne la remplace pas par un shell local en silence : le
+    /// pane affiche l'hôte manquant et propose de le réassigner.
+    private(set) var orphans: [UUID: PaneSpec] = [:]
+
+    var workspaceName: String { workspace?.name ?? "Termix" }
+
+    /// Photographie de la fenêtre : la grille et ce qui tourne dans chaque cellule.
+    func captureWorkspace(named name: String, reusing existing: Workspace? = nil) -> Workspace {
+        var assignments: [PaneAssignment] = []
+        for cell in layout.cells {
+            // Une cellule vidée reste vide au rechargement : la restaurer en shell local
+            // inventerait une intention que l'utilisateur n'a pas eue.
+            guard let session = sessions[cell.id] else {
+                if let orphan = orphans[cell.id] {
+                    assignments.append(PaneAssignment(cellID: cell.id, spec: orphan))
+                }
+                continue
+            }
+            let spec = switch session.kind {
+            case .localShell:
+                PaneSpec(
+                    content: .localShell,
+                    workingDirectory: session.workingDirectory ?? session.startDirectory
+                )
+            case let .ssh(target):
+                PaneSpec(content: .ssh(hostID: target.hostID))
+            }
+            assignments.append(PaneAssignment(cellID: cell.id, spec: spec))
+        }
+
+        return Workspace(
+            id: existing?.id ?? UUID(),
+            name: name,
+            layout: layout,
+            assignments: assignments,
+            lastOpened: Date()
+        )
+    }
+
+    /// Rouvre un workspace : la grille, puis le contenu de chaque cellule.
+    func open(_ workspace: Workspace) {
+        sessions.discardAll()
+        for task in reconnectTasks.values { task.cancel() }
+        reconnectTasks.removeAll()
+        reconnectAttempts.removeAll()
+        reconnecting.removeAll()
+        orphans.removeAll()
+
+        self.workspace = workspace
+        layout = workspace.layout
+        zoomedCell = nil
+        focusedCell = workspace.layout.cells.first?.id
+
+        for cell in workspace.layout.cells {
+            guard let spec = workspace.spec(for: cell.id) else { continue }
+            restore(spec, in: cell.id)
+        }
+        startDirectoryWatcher()
+        observeWake()
+        if let focusedCell { sessions[focusedCell]?.focus() }
+    }
+
+    private func restore(_ spec: PaneSpec, in cellID: UUID) {
+        switch spec.content {
+        case .localShell:
+            start(.localShell, in: cellID, directory: spec.workingDirectory)
+        case let .ssh(hostID):
+            guard let target = resolveTarget(hostID) else {
+                orphans[cellID] = spec
+                return
+            }
+            start(.ssh(target), in: cellID)
+        }
+        for command in spec.startupCommands {
+            sessions[cellID]?.send(line: command)
+        }
+    }
+
+    /// Note qu'un workspace vient d'être enregistré depuis cette fenêtre.
+    ///
+    /// La fenêtre prend le nom du workspace sans rouvrir les sessions : elles tournent déjà, ce
+    /// sont elles qu'on vient de photographier.
+    func adopt(_ workspace: Workspace) {
+        self.workspace = workspace
+    }
+
+    /// Remplace un pane orphelin par un hôte existant.
+    func reassignOrphan(_ cellID: UUID, to hostID: UUID) {
+        orphans[cellID] = nil
+        openHost(hostID, in: cellID)
+    }
+
+    /// Abandonne un pane orphelin au profit d'un shell local.
+    func abandonOrphan(_ cellID: UUID) {
+        orphans[cellID] = nil
+        startShell(in: cellID)
+        focusSoon(cellID)
+    }
+
+    /// Nom de l'hôte manquant d'un pane orphelin, pour l'afficher.
+    func orphanHostID(_ cellID: UUID) -> UUID? {
+        guard case let .ssh(hostID) = orphans[cellID]?.content else { return nil }
+        return hostID
+    }
+
+    // MARK: - Intégration shell distante
+
+    /// Nom de la session distante focalisée, `nil` si le pane est local ou vide.
+    var focusedRemoteSessionName: String? {
+        guard let focusedCell else { return nil }
+        return sessions[focusedCell]?.kind.target?.displayName
+    }
+
+    /// Demande d'ouverture de la feuille d'intégration shell, honorée par la fenêtre.
+    private(set) var shellIntegrationRequest: String?
+
+    func requestShellIntegration() {
+        shellIntegrationRequest = focusedRemoteSessionName
+    }
+
+    func dismissShellIntegration() {
+        shellIntegrationRequest = nil
+    }
+
+    /// Insère du texte dans le pane focalisé, sans le valider.
+    func insertInFocusedPane(_ text: String) {
+        guard let focusedCell else { return }
+        sessions[focusedCell]?.insert(text: text)
+        focusSoon(focusedCell)
     }
 
     // MARK: - Focus et zoom

@@ -1,6 +1,10 @@
 import SwiftUI
 
-/// Fiche d'hôte : création et modification d'un hôte de Termix.
+/// Fiche d'hôte : un serveur auquel se connecter.
+///
+/// Volontairement courte. Un hôte Termix n'est pas une entrée de `ssh_config` : quatre champs
+/// suffisent à joindre une machine, et tout ce qui ne sert qu'occasionnellement — rebond, options
+/// `ssh` brutes — reste replié.
 struct HostEditor: View {
     /// Hôte de départ ; `nil` pour une création.
     let existing: TermixHost?
@@ -17,6 +21,7 @@ struct HostEditor: View {
     @State private var extraOptions = ""
     @State private var isProduction = false
     @State private var note = ""
+    @State private var showsAdvanced = false
     @State private var validationError: String?
 
     private var isCreating: Bool { existing == nil }
@@ -26,68 +31,60 @@ struct HostEditor: View {
         return hosts.possibleJumpHosts(for: existing)
     }
 
+    /// Vrai si des réglages avancés sont déjà renseignés : inutile de les cacher à l'ouverture.
+    private var hasAdvancedSettings: Bool {
+        proxyJumpID != nil || !extraOptions.isEmpty || !identityFile.isEmpty
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isCreating ? "Nouvel hôte" : "Modifier « \(existing?.name ?? "") »")
+            Text(isCreating ? "Nouveau serveur" : "Modifier « \(existing?.name ?? "") »")
                 .font(.headline)
                 .padding(.bottom, 14)
 
             Form {
                 Section {
-                    LabeledContent("Nom") { TextField("Serveur web", text: $name) }
-                    LabeledContent("Adresse") { TextField("10.0.0.1", text: $hostName) }
-                    LabeledContent("Utilisateur") { TextField("deploy", text: $user) }
-                    LabeledContent("Port") { TextField("22", text: $port) }
-                } footer: {
-                    Text("Le nom est une étiquette libre, il ne sert qu'à l'affichage.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    TextField("Nom", text: $name, prompt: Text("Serveur web"))
+                    TextField("Adresse", text: $hostName, prompt: Text("192.168.1.10 ou web.example.com"))
+                    TextField("Utilisateur", text: $user, prompt: Text("root"))
+                    TextField("Port", text: $port, prompt: Text("22"))
                 }
 
                 Section {
-                    LabeledContent("Clé") { TextField("~/.ssh/id_ed25519", text: $identityFile) }
-                    Picker("Rebond", selection: $proxyJumpID) {
-                        Text("Aucun").tag(UUID?.none)
-                        ForEach(jumpCandidates) { candidate in
-                            Text(candidate.name).tag(UUID?.some(candidate.id))
+                    Toggle("Serveur de production", isOn: $isProduction)
+                } footer: {
+                    Text("Bordure rouge en permanence, et confirmation avant toute commande "
+                         + "dangereuse.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    DisclosureGroup("Réglages avancés", isExpanded: $showsAdvanced) {
+                        TextField(
+                            "Clé SSH", text: $identityFile,
+                            prompt: Text("par défaut : vos clés habituelles")
+                        )
+                        Picker("Rebond", selection: $proxyJumpID) {
+                            Text("Aucun").tag(UUID?.none)
+                            ForEach(jumpCandidates) { candidate in
+                                Text(candidate.name).tag(UUID?.some(candidate.id))
+                            }
                         }
-                    }
-                } header: {
-                    Text("Authentification")
-                } footer: {
-                    Text("Le rebond passe par un autre hôte de Termix. Ceux qui créeraient une "
-                         + "boucle ne sont pas proposés.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-
-                Section {
-                    TextField("Options ssh, une par ligne", text: $extraOptions, axis: .vertical)
-                        .lineLimit(2...5)
+                        TextField(
+                            "Options ssh", text: $extraOptions,
+                            prompt: Text("ServerAliveInterval=30"), axis: .vertical
+                        )
+                        .lineLimit(1...4)
                         .font(.system(.body, design: .monospaced))
-                } header: {
-                    Text("Options avancées")
-                } footer: {
-                    Text("Passées telles quelles à « ssh -o ». Exemple : "
-                         + "ServerAliveInterval=30")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-
-                Section {
-                    Toggle("Hôte de production", isOn: $isProduction)
-                    LabeledContent("Note") { TextField("facultatif", text: $note) }
-                } footer: {
-                    Text("Un hôte de production garde une bordure rouge en permanence, et exigera "
-                         + "confirmation avant toute commande dangereuse.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                        TextField("Note", text: $note, prompt: Text("facultatif"))
+                    }
                 }
             }
             .formStyle(.grouped)
             // Sans hauteur explicite, la feuille se dimensionne sur un `Form` réduit au minimum et
             // le premier bloc de champs se retrouve hors champ, à faire défiler.
-            .frame(minHeight: 440)
+            .frame(minHeight: showsAdvanced ? 420 : 260)
 
             if let validationError {
                 Label(validationError, systemImage: "exclamationmark.triangle")
@@ -96,11 +93,9 @@ struct HostEditor: View {
                     .padding(.top, 8)
             }
 
-            Text("Enregistré dans hosts.json, propre à Termix. Votre ~/.ssh/config n'est ni lu ni "
-                 + "modifié — cet hôte n'existe pas en dehors de l'application.")
+            Text("Enregistré dans hosts.json. Votre ~/.ssh/config n'est ni lu ni modifié.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
 
             HStack {
@@ -113,7 +108,8 @@ struct HostEditor: View {
             .padding(.top, 14)
         }
         .padding(20)
-        .frame(width: 540)
+        .frame(width: 460)
+        .animation(.easeOut(duration: 0.15), value: showsAdvanced)
         .onAppear(perform: fill)
     }
 
@@ -128,6 +124,7 @@ struct HostEditor: View {
         extraOptions = existing.extraOptions.joined(separator: "\n")
         isProduction = existing.isProduction
         note = existing.note ?? ""
+        showsAdvanced = hasAdvancedSettings
     }
 
     private func submit() {
@@ -156,6 +153,8 @@ struct HostEditor: View {
             _ = try SSHCommandBuilder.arguments(for: host) { hosts[$0] }
         } catch {
             validationError = String(describing: error)
+            // Une erreur sur un réglage replié serait incompréhensible : on déplie.
+            if !showsAdvanced, hasAdvancedSettings { showsAdvanced = true }
             return
         }
 

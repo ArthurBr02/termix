@@ -79,6 +79,8 @@ final class TerminalSession: Identifiable {
 
     @ObservationIgnored
     private var wantsFocus = false
+    @ObservationIgnored
+    private var overrideArguments: [String]?
 
     init(kind: PaneKind = .localShell) {
         self.kind = kind
@@ -120,11 +122,12 @@ final class TerminalSession: Identifiable {
             // keepalive) continuent de s'appliquer comme pour n'importe quel `ssh`.
             view.startProcess(
                 executable: SSHCommandBuilder.executable,
-                args: target.arguments,
+                args: overrideArguments ?? target.arguments,
                 environment: Self.environment(),
                 execName: nil,
                 currentDirectory: home
             )
+            overrideArguments = nil
         }
     }
 
@@ -134,9 +137,14 @@ final class TerminalSession: Identifiable {
     }
 
     /// Relance le processus après une sortie, sans effacer le scrollback.
-    func restart() {
+    ///
+    /// - Parameter arguments: remplace ceux de la cible pour ce démarrage seulement. Sert à
+    ///   rejouer un `cd` vers le répertoire perdu, sans changer l'identité de la session — ce qui
+    ///   recréerait la vue et effacerait tout ce que l'utilisateur avait à l'écran.
+    func restart(arguments: [String]? = nil) {
         guard case .exited = state else { return }
         state = .idle
+        overrideArguments = arguments
         start()
     }
 
@@ -163,6 +171,11 @@ final class TerminalSession: Identifiable {
     /// Envoie du texte au processus, terminé par un retour chariot.
     func send(line: String) {
         view.send(txt: line + "\r")
+    }
+
+    /// Insère du texte sans le valider : l'utilisateur voit la commande et décide de l'exécuter.
+    func insert(text: String) {
+        view.send(txt: text)
     }
 
     /// Écrit un message de Termix dans le terminal, en gris.

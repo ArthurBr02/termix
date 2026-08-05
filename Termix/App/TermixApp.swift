@@ -2,21 +2,26 @@ import SwiftUI
 
 @main
 struct TermixApp: App {
-    /// Dispositions et hôtes sont partagés par toutes les fenêtres, contrairement à l'état de
-    /// grille, qui est propre à chacune.
+    /// Dispositions, hôtes et workspaces sont partagés par toutes les fenêtres, contrairement à
+    /// l'état de grille, qui est propre à chacune.
     @State private var layouts = LayoutStore()
     @State private var hosts = HostStore()
+    @State private var workspaces = WorkspaceStore()
 
     var body: some Scene {
-        WindowGroup {
-            RootView(layouts: layouts, hosts: hosts)
-                // Chaque fenêtre de workspace partage le même identifiant d'onglet : c'est ce qui
-                // autorise macOS à les regrouper en onglets natifs (voir WindowConfigurator).
-                .background(WindowConfigurator(tabbingIdentifier: WindowTabbing.workspaceIdentifier))
-                .task {
-                    await layouts.load()
-                    await hosts.load()
-                }
+        // `WindowGroup(for:)` plutôt qu'un groupe simple : c'est ce qui permet d'ouvrir un
+        // workspace précis dans un nouvel onglet, en passant son identifiant à `openWindow`.
+        // Une valeur absente signifie « fenêtre neuve ».
+        WindowGroup(for: UUID.self) { $workspaceID in
+            RootView(
+                workspaceID: workspaceID,
+                layouts: layouts,
+                hosts: hosts,
+                workspaces: workspaces
+            )
+            // Chaque fenêtre de workspace partage le même identifiant d'onglet : c'est ce qui
+            // autorise macOS à les regrouper en onglets natifs (voir WindowConfigurator).
+            .background(WindowConfigurator(tabbingIdentifier: WindowTabbing.workspaceIdentifier))
         }
         .commands { TermixCommands() }
     }

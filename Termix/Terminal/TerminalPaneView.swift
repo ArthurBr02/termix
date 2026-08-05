@@ -131,9 +131,46 @@ struct TerminalPaneView: View {
                 // l'écran, morte, pendant que la nouvelle écrit dans le vide. Symptôme trompeur —
                 // le terminal affiche bien un prompt, mais n'accepte plus rien.
                 .id(session.id)
+        } else if state.orphans[cell.id] != nil {
+            orphan
         } else {
             launcher
         }
+    }
+
+    /// Cellule dont l'hôte enregistré a disparu depuis.
+    ///
+    /// Ni crash, ni suppression silencieuse, ni repli discret sur un shell local : on dit ce qui
+    /// manque et on laisse choisir.
+    private var orphan: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "questionmark.folder")
+                .font(.system(size: 22))
+                .foregroundStyle(.orange)
+            Text("Hôte introuvable")
+                .font(.callout.weight(.medium))
+            Text("Ce pane pointait sur un hôte qui n'existe plus.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 8) {
+                if !hosts.hosts.isEmpty {
+                    Menu("Réassigner à…") {
+                        ForEach(hosts.hosts) { host in
+                            Button(host.name) { state.reassignOrphan(cell.id, to: host.id) }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .controlSize(.small)
+                }
+                Button("Shell local") { state.abandonOrphan(cell.id) }
+                    .controlSize(.small)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Cellule vidée par une fermeture que la géométrie n'a pas permis d'absorber.

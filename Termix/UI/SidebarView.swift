@@ -5,14 +5,20 @@ struct SidebarView: View {
     let state: AppState
     let layouts: LayoutStore
     let hosts: HostStore
+    let workspaces: WorkspaceStore
+    /// Ouvre un workspace dans un nouvel onglet.
+    let openInNewTab: (Workspace) -> Void
 
     @State private var renamingLayout: GridLayout?
     @State private var layoutName = ""
+    @State private var renamingWorkspace: Workspace?
+    @State private var workspaceName = ""
     @State private var editingHost: HostEditorTarget?
     @State private var deletionCandidate: TermixHost?
 
     var body: some View {
         List {
+            workspacesSection
             hostsSection
             layoutsSection
             problemsSection
@@ -21,6 +27,11 @@ struct SidebarView: View {
         .sheet(item: $renamingLayout) { layout in
             NameSheet(title: "Renommer la disposition", name: $layoutName) { name in
                 Task { await layouts.rename(layout.id, to: name) }
+            }
+        }
+        .sheet(item: $renamingWorkspace) { workspace in
+            NameSheet(title: "Renommer le workspace", name: $workspaceName) { name in
+                Task { await workspaces.rename(workspace.id, to: name) }
             }
         }
         .sheet(item: $editingHost) { target in
@@ -37,6 +48,46 @@ struct SidebarView: View {
         } message: { _ in
             Text("La fiche est retirée de hosts.json. Les hôtes qui l'utilisaient comme rebond "
                  + "perdent ce rebond.")
+        }
+    }
+
+    // MARK: - Workspaces
+
+    private var workspacesSection: some View {
+        Section("Workspaces") {
+            if workspaces.workspaces.isEmpty {
+                Text("Aucun workspace. Cmd+Maj+S pour enregistrer celui-ci.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(workspaces.workspaces) { workspace in
+                WorkspaceRow(
+                    workspace: workspace,
+                    isCurrent: state.workspace?.id == workspace.id,
+                    missingHosts: workspace.referencedHostIDs.filter { hosts[$0] == nil }.count,
+                    open: { state.open(workspace) }
+                )
+                .contextMenu {
+                    Button("Ouvrir ici") { state.open(workspace) }
+                    Button("Ouvrir dans un onglet") { openInNewTab(workspace) }
+                    Divider()
+                    Button("Remplacer par la fenêtre actuelle") {
+                        Task {
+                            await workspaces.save(
+                                state.captureWorkspace(named: workspace.name, reusing: workspace)
+                            )
+                        }
+                    }
+                    Button("Renommer…") {
+                        renamingWorkspace = workspace
+                        workspaceName = workspace.name
+                    }
+                    Divider()
+                    Button("Supprimer", role: .destructive) {
+                        Task { await workspaces.delete(workspace.id) }
+                    }
+                }
+            }
         }
     }
 
@@ -116,8 +167,9 @@ struct SidebarView: View {
 
     @ViewBuilder
     private var problemsSection: some View {
-        let messages = [layouts.lastError, hosts.lastError, state.lastConnectionError]
-            .compactMap(\.self)
+        let messages = [
+            layouts.lastError, hosts.lastError, workspaces.lastError, state.lastConnectionError,
+        ].compactMap(\.self)
         if !messages.isEmpty {
             Section("Problèmes") {
                 ForEach(messages, id: \.self) { message in
@@ -135,6 +187,57 @@ struct SidebarView: View {
 struct HostEditorTarget: Identifiable {
     let host: TermixHost?
     var id: String { host?.id.uuidString ?? "#nouveau" }
+}
+
+private struct WorkspaceRow: View {
+    let workspace: Workspace
+    let isCurrent: Bool
+    /// Hôtes référencés qui n'existent plus : les panes concernés s'ouvriront orphelins.
+    let missingHosts: Int
+    let open: () -> Void
+
+    @State private var isPreviewing = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                LayoutThumbnail(layout: workspace.layout)
+                    .frame(width: 34, height: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(workspace.name).lineLimit(1)
+                        if isCurrent {
+                            Image(systemName: "circle.fill")
+                                .font(.system(size: 5))
+                                .foregroundStyle(.tint)
+                                .help("Workspace ouvert dans cette fenêtre")
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        Text("\(workspace.paneCount) panes")
+                        if missingHosts > 0 {
+                            Text("· \(missingHosts) hôte(s) manquant(s)")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isPreviewing = $0 }
+        .popover(isPresented: $isPreviewing, arrowEdge: .trailing) {
+            VStack(spacing: 6) {
+                LayoutThumbnail(layout: workspace.layout, lineWidth: 1.5, cornerRadius: 4)
+                    .frame(width: 180, height: 120)
+                Text(workspace.name).font(.caption)
+            }
+            .padding(10)
+        }
+    }
 }
 
 private struct HostRow: View {

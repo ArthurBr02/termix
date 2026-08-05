@@ -8,13 +8,18 @@ import SwiftUI
 struct TermixCommands: Commands {
     @FocusedValue(\.appState) private var state
     @FocusedValue(\.layoutSaveRequest) private var saveLayout
+    @FocusedValue(\.workspaceSaveRequest) private var saveWorkspace
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         // macOS fournit déjà « Nouvelle fenêtre » via le WindowGroup ; l'entrée « Nouveau »
         // générique n'a pas de sens ici.
         CommandGroup(replacing: .newItem) {
-            Button("Nouvelle fenêtre") {
-                NSApp.sendAction(#selector(NSResponder.newWindowForTab(_:)), to: nil, from: nil)
+            Button("Nouvel onglet") {
+                // Un identifiant neuf ne correspond à aucun workspace enregistré : la fenêtre
+                // s'ouvre donc vide. `newWindowForTab` ne convient pas — avec un
+                // `WindowGroup(for:)`, personne dans la chaîne de réponse ne l'implémente.
+                openWindow(value: UUID())
             }
             .keyboardShortcut("n", modifiers: .command)
         }
@@ -55,6 +60,9 @@ struct TermixCommands: Commands {
         }
 
         CommandGroup(after: .saveItem) {
+            Button("Enregistrer le workspace…") { saveWorkspace?.perform() }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(saveWorkspace == nil)
             Button("Enregistrer la disposition…") { saveLayout?.perform() }
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(saveLayout == nil)
@@ -67,6 +75,9 @@ struct TermixCommands: Commands {
             }
             .keyboardShortcut("f", modifiers: .command)
             .disabled(state == nil)
+
+            Button("Suivi du répertoire distant…") { state?.requestShellIntegration() }
+                .disabled(state?.focusedRemoteSessionName == nil)
         }
     }
 

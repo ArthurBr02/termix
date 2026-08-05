@@ -8,9 +8,9 @@ L'objectif tient en une phrase : **ouvrir un workspace enregistré doit remettre
 clic, la grille et les sessions** — sans repayer à chaque fois le coût d'ouvrir N terminaux, de se
 reconnecter à N machines et de se replacer dans les bons répertoires.
 
-> État : **jalon J2 en cours**. L'app est utilisable au quotidien : terminaux locaux et sessions SSH
-> dans une grille malléable, hôtes gérés par Termix, reconnexion automatique. Les workspaces et le
-> SFTP restent à faire (voir [Feuille de route](#feuille-de-route)).
+> État : **jalons J0 à J2 terminés**. Parties 1 et 2 de l'idée livrées : grille de terminaux
+> malléable et enregistrable, serveurs SSH gérés par Termix, workspaces qui rouvrent la grille *et*
+> les sessions, reconnexion automatique. Le SFTP arrive en J3.
 
 ---
 
@@ -91,7 +91,8 @@ chercher dans le trousseau.
 | `Cmd+Option+←↑→↓` | Déplacer le focus vers le pane voisin |
 | `Cmd+F` | Rechercher dans le scrollback du pane |
 | `Cmd+S` | Enregistrer la disposition courante |
-| `Cmd+N` | Nouvelle fenêtre (regroupée en onglet natif) |
+| `Cmd+Maj+S` | Enregistrer le workspace (grille + sessions) |
+| `Cmd+N` | Nouvel onglet |
 
 `Cmd+W` ferme un pane et non la fenêtre — convention iTerm2, assumée.
 
@@ -109,12 +110,12 @@ Termix/
                GridDividerView, LayoutStore, LayoutThumbnail
   Terminal/    TerminalPaneView, TerminalSession, SessionManager,
                TermixTerminalView, ProcessDirectory, OSC7Parser
-  SSH/         TermixHost, SSHCommandBuilder, HostStore
+  SSH/         TermixHost, SSHCommandBuilder, ShellIntegration, HostStore
   SFTP/        (J3)
-  UI/          RootView, SidebarView, HostEditor
+  UI/          RootView, SidebarView, HostEditor, ShellIntegrationSheet
   Support/     JSONStore, AppLogger
-TermixTests/   GridEngineTests, GridGeometryTests, OSC7ParserTests,
-               JSONStoreTests, SSHCommandBuilderTests
+TermixTests/   GridEngineTests, GridGeometryTests, OSC7ParserTests, JSONStoreTests,
+               SSHCommandBuilderTests, ShellIntegrationTests, WorkspaceTests
 ```
 
 Le projet utilise les **groupes synchronisés** d'Xcode 16+ : tout fichier déposé dans `Termix/` ou
@@ -150,6 +151,11 @@ créé dans Termix n'existe qu'ici, `ssh mon-hôte` depuis un autre terminal ne 
 2FA fonctionnent dès le premier jour, et tes réglages globaux de `ssh_config` continuent de
 s'appliquer comme pour n'importe quel `ssh`. Citadel ne sert qu'au SFTP.
 
+**Un workspace embarque sa grille au lieu de la référencer.** Un workspace dont la disposition
+aurait été supprimée serait irréparable : ses affectations pointent sur des cellules qui
+n'existeraient plus. Un pane dont le *serveur* a disparu, lui, s'ouvre en « hôte introuvable » avec
+un bouton de réassignation — ni crash, ni repli silencieux sur un shell local.
+
 **`SSHCommandBuilder` est un type pur, et c'est là que se joue la sûreté.** Termix n'utilise aucun
 shell, donc pas d'injection de commande possible ; le risque réel est l'injection *d'argument* —
 une valeur commençant par `-` que `ssh` relirait comme une option. D'où la validation stricte de
@@ -174,8 +180,8 @@ Tout est rangé dans `~/Library/Application Support/Termix/`, en JSON lisible et
 | Fichier | Contenu |
 |---|---|
 | `layouts.json` | Dispositions enregistrées |
-| `hosts.json` | Hôtes SSH : adresse, utilisateur, port, clé, rebond, options, tag production |
-| `workspaces.json` | Disposition + contenu de chaque cellule *(à venir)* |
+| `hosts.json` | Serveurs : adresse, utilisateur, port, clé, rebond, options, tag production |
+| `workspaces.json` | Grille + contenu de chaque cellule, pour tout rouvrir d'un clic |
 
 Chaque document porte un `schemaVersion`. Un fichier écrit par une version plus récente de Termix
 est **refusé et laissé intact** plutôt que réécrit par-dessus, et un fichier illisible n'empêche pas
@@ -189,7 +195,7 @@ l'app de servir de terminal.
 |---|---|---|
 | **J0** | Projet, dépendances, signature, spikes OSC 7 et onglets natifs | ✅ |
 | **J1** | Grille, terminaux locaux, dispositions enregistrées | ✅ |
-| **J2** | Hôtes, sessions SSH, reconnexion, workspaces | 🚧 |
+| **J2** | Hôtes, sessions SSH, reconnexion, workspaces | ✅ |
 | **J3** | SFTP, transferts, drag & drop, édition distante | ⏳ |
 | **J4** | Broadcast d'entrée, garde-fou production, palette de commandes, snippets | ⏳ |
 

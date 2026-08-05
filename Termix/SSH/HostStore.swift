@@ -12,6 +12,7 @@ final class HostStore {
     private(set) var lastError: String?
 
     @ObservationIgnored private let store: JSONStore
+    @ObservationIgnored private var hasLoaded = false
 
     init(store: JSONStore = JSONStore()) {
         self.store = store
@@ -21,7 +22,11 @@ final class HostStore {
         hosts.first { $0.id == id }
     }
 
+    /// Idempotent : plusieurs fenêtres appellent `load` en parallèle au démarrage, et une
+    /// seule doit réellement lire le disque.
     func load() async {
+        guard !hasLoaded else { return }
+        hasLoaded = true
         do {
             hosts = try await store.load(HostsDocument.self)?.hosts ?? []
             lastError = nil
@@ -85,10 +90,14 @@ final class HostStore {
     }
 
     /// Prépare une session vers un hôte, ou explique pourquoi elle est impossible.
-    func target(for id: UUID) -> Result<SSHTarget, SSHCommandBuilder.BuildError> {
-        guard let host = self[id] else { return .failure(.unknownProxyJump) }
+    func target(
+        for id: UUID, initialDirectory: String? = nil
+    ) -> Result<SSHTarget, SSHCommandBuilder.BuildError> {
+        guard let host = self[id] else { return .failure(.unknownHost) }
         do {
-            let arguments = try SSHCommandBuilder.arguments(for: host) { self[$0] }
+            let arguments = try SSHCommandBuilder.arguments(
+                for: host, initialDirectory: initialDirectory
+            ) { self[$0] }
             return .success(SSHTarget(hostID: id, displayName: host.name, arguments: arguments))
         } catch {
             return .failure(error)

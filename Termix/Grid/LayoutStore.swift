@@ -19,12 +19,17 @@ final class LayoutStore {
 
     @ObservationIgnored
     private let store: JSONStore
+    @ObservationIgnored
+    private var hasLoaded = false
 
     init(store: JSONStore = JSONStore()) {
         self.store = store
     }
 
+    /// Idempotent : plusieurs fenêtres appellent `load` en parallèle au démarrage.
     func load() async {
+        guard !hasLoaded else { return }
+        hasLoaded = true
         do {
             layouts = try await store.load(LayoutsDocument.self)?.layouts ?? []
             lastError = nil

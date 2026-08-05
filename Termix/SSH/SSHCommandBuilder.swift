@@ -14,6 +14,7 @@ enum SSHCommandBuilder {
     static let maximumJumpDepth = 8
 
     enum BuildError: Error, Equatable, CustomStringConvertible {
+        case unknownHost
         case emptyHostName
         case invalidValue(field: String, value: String, reason: String)
         case invalidPort(Int)
@@ -22,6 +23,8 @@ enum SSHCommandBuilder {
 
         var description: String {
             switch self {
+            case .unknownHost:
+                "ce serveur n'existe plus"
             case .emptyHostName:
                 "l'adresse de l'hôte est vide"
             case let .invalidValue(field, value, reason):
@@ -37,9 +40,12 @@ enum SSHCommandBuilder {
     }
 
     /// - Parameter host: fiche à joindre.
+    /// - Parameter initialDirectory: répertoire où se placer avant de rendre la main au shell.
+    ///   Sert à la reconnexion : on retrouve l'endroit où la session avait été coupée.
     /// - Parameter resolve: donne un hôte par identifiant, pour suivre la chaîne de rebonds.
     static func arguments(
         for host: TermixHost,
+        initialDirectory: String? = nil,
         resolve: (UUID) -> TermixHost?
     ) throws(BuildError) -> [String] {
         try validate(host)
@@ -63,6 +69,14 @@ enum SSHCommandBuilder {
         // `--` ferme l'analyse d'options : même si la validation laissait passer quelque chose, la
         // destination ne pourra pas être relue comme un drapeau.
         arguments += ["--", destination(for: host)]
+
+        if let initialDirectory, !initialDirectory.isEmpty {
+            // Passer le `cd` dans la commande distante plutôt que de le taper dans le terminal
+            // après coup : c'est atomique, et surtout ça ne risque pas d'atterrir dans une invite
+            // de mot de passe si la connexion en demande un.
+            try checkNoControlCharacters(field: "répertoire", value: initialDirectory)
+            arguments.append(ShellIntegration.resumeCommand(in: initialDirectory))
+        }
         return arguments
     }
 
