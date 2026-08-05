@@ -83,6 +83,27 @@ enum ShellIntegration {
         "cd -- \(singleQuoted(directory)) 2>/dev/null; exec \"${SHELL:-/bin/sh}\" -l"
     }
 
+    /// Écrit un fichier distant depuis l'entrée standard, sans jamais laisser le fichier cible à
+    /// moitié écrit.
+    ///
+    /// Un simple `cat > fichier` tronquerait la cible dès l'ouverture : réseau coupé au milieu du
+    /// transfert, et il reste une crontab amputée que le démon lira dans la minute. On passe donc
+    /// par un temporaire dans le **même dossier** — condition pour que `mv` soit un renommage
+    /// atomique — et on ne remplace la cible qu'une fois le contenu entièrement écrit.
+    ///
+    /// Le temporaire est une copie de la cible quand elle existe (`cp -p`), pas un fichier neuf :
+    /// c'est ce qui préserve droits, propriétaire et horodatage. Sans ça, un `/etc/cron.d/quelque
+    /// chose` sorti à 0600 pour root serait silencieusement ignoré par cron.
+    static func atomicWriteCommand(to path: String) -> String {
+        let destination = singleQuoted(path)
+        return """
+        dst=\(destination); tmp="$dst.termix.$$"; \
+        if [ -e "$dst" ]; then cp -p -- "$dst" "$tmp" || exit 1; \
+        else umask 077; : > "$tmp" || exit 1; fi; \
+        cat > "$tmp" && mv -f -- "$tmp" "$dst" || { rm -f -- "$tmp"; exit 1; }
+        """
+    }
+
     /// Enferme une valeur entre apostrophes simples, à l'épreuve de tout contenu.
     static func singleQuoted(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"

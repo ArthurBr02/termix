@@ -15,6 +15,7 @@ struct SidebarView: View {
     @State private var workspaceName = ""
     @State private var editingHost: HostEditorTarget?
     @State private var deletionCandidate: TermixHost?
+    @State private var channelReport: ChannelReport?
 
     var body: some View {
         List {
@@ -48,6 +49,41 @@ struct SidebarView: View {
         } message: { _ in
             Text("La fiche est retirée de hosts.json. Les hôtes qui l'utilisaient comme rebond "
                  + "perdent ce rebond.")
+        }
+        .alert(
+            channelReport?.title ?? "",
+            isPresented: .init(get: { channelReport != nil }, set: { if !$0 { channelReport = nil } }),
+            presenting: channelReport
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { report in
+            Text(report.message)
+        }
+    }
+
+    // MARK: - Canal de contrôle
+
+    /// Joue une commande anodine sur le canal de contrôle et rapporte ce qui s'est passé.
+    ///
+    /// C'est le seul moyen de constater de visu ce que le canal promet : la commande passe par la
+    /// connexion déjà ouverte, sans rien écrire dans le pane ni dans l'historique du shell distant,
+    /// et sans session ouverte elle échoue **sans** demander quoi que ce soit à l'utilisateur.
+    private func testControlChannel(_ host: TermixHost) {
+        guard let channel = hosts.controlChannel(for: host.id) else {
+            channelReport = ChannelReport(
+                host: host.name,
+                message: hosts.multiplexingError ?? "Fiche inutilisable pour un canal de contrôle."
+            )
+            return
+        }
+        Task {
+            do {
+                let output = try await channel.run("uname -sr; uptime")
+                let text = output.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                channelReport = ChannelReport(host: host.name, message: text)
+            } catch {
+                channelReport = ChannelReport(host: host.name, message: String(describing: error))
+            }
         }
     }
 
@@ -105,6 +141,8 @@ struct SidebarView: View {
                     .contextMenu {
                         Button("Ouvrir dans ce pane") { state.openHost(host.id) }
                         Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
+                        Divider()
+                        Button("Tester le canal de contrôle") { testControlChannel(host) }
                         Divider()
                         Button("Modifier…") { editingHost = HostEditorTarget(host: host) }
                         Button("Dupliquer") {
@@ -168,7 +206,8 @@ struct SidebarView: View {
     @ViewBuilder
     private var problemsSection: some View {
         let messages = [
-            layouts.lastError, hosts.lastError, workspaces.lastError, state.lastConnectionError,
+            layouts.lastError, hosts.lastError, hosts.multiplexingError,
+            workspaces.lastError, state.lastConnectionError,
         ].compactMap(\.self)
         if !messages.isEmpty {
             Section("Problèmes") {
@@ -180,6 +219,16 @@ struct SidebarView: View {
             }
         }
     }
+}
+
+/// Résultat d'un test de canal de contrôle, présenté tel quel : la sortie brute de l'hôte ou le
+/// message d'erreur, sans reformulation qui masquerait ce qui s'est réellement passé.
+struct ChannelReport: Identifiable {
+    let id = UUID()
+    let host: String
+    let message: String
+
+    var title: String { "Canal de contrôle — \(host)" }
 }
 
 /// Cible de la feuille d'édition. Un `Optional<TermixHost>` ne suffit pas : `nil` veut dire

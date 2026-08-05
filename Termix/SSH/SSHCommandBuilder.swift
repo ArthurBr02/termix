@@ -39,13 +39,22 @@ enum SSHCommandBuilder {
         }
     }
 
+    /// Durée pendant laquelle le maître de multiplexage survit à sa dernière session, en secondes.
+    ///
+    /// Assez pour qu'une reconnexion immédiate réutilise la connexion existante, assez peu pour
+    /// qu'une machine fermée ne garde pas un socket ouvert vers un serveur toute la journée.
+    static let controlPersistSeconds = 60
+
     /// - Parameter host: fiche à joindre.
     /// - Parameter initialDirectory: répertoire où se placer avant de rendre la main au shell.
     ///   Sert à la reconnexion : on retrouve l'endroit où la session avait été coupée.
+    /// - Parameter controlPath: `ControlPath` du multiplexage, `%C` non développé. `nil` désactive
+    ///   le multiplexage — ce que fait Termix quand le dossier de sockets n'a pas pu être sécurisé.
     /// - Parameter resolve: donne un hôte par identifiant, pour suivre la chaîne de rebonds.
     static func arguments(
         for host: TermixHost,
         initialDirectory: String? = nil,
+        controlPath: String? = nil,
         resolve: (UUID) -> TermixHost?
     ) throws(BuildError) -> [String] {
         try validate(host)
@@ -62,8 +71,16 @@ enum SSHCommandBuilder {
         if let jump = try jumpSpecification(for: host, resolve: resolve) {
             arguments += ["-J", jump]
         }
+        // Les options de la fiche passent **avant** celles du multiplexage, et ce n'est pas
+        // cosmétique : `ssh` retient la première valeur obtenue pour une option donnée. Un
+        // `ControlMaster=no` écrit dans la fiche l'emporte donc sur le nôtre, ce qui donne
+        // gratuitement l'interrupteur par hôte prévu comme premier repli si un serveur supporte
+        // mal le multiplexage.
         for option in host.extraOptions where !option.isEmpty {
             arguments += ["-o", option]
+        }
+        if let controlPath {
+            arguments += multiplexingOptions(controlPath: controlPath)
         }
 
         // `--` ferme l'analyse d'options : même si la validation laissait passer quelque chose, la
@@ -84,6 +101,59 @@ enum SSHCommandBuilder {
     static func destination(for host: TermixHost) -> String {
         guard let user = host.user, !user.isEmpty else { return host.hostName }
         return "\(user)@\(host.hostName)"
+    }
+
+    // MARK: - Canal de contrôle
+
+    /// Options de multiplexage, posées sur **toutes** les sessions.
+    ///
+    /// En opt-in, personne ne trouverait la case et le canal serait absent partout sans qu'on
+    /// sache pourquoi. Contrepartie assumée : une seule connexion TCP partagée par tous les panes
+    /// d'un même hôte, qui tombe donc d'un bloc.
+    static func multiplexingOptions(controlPath: String) -> [String] {
+        [
+            "-o", "ControlMaster=auto",
+            "-o", "ControlPath=\(controlPath)",
+            "-o", "ControlPersist=\(controlPersistSeconds)",
+        ]
+    }
+
+    /// Prépare de quoi parler au canal de contrôle d'un hôte.
+    ///
+    /// La destination et le port doivent être **exactement** ceux de la session : `%C` est le
+    /// condensé de `%l%h%p%r`, donc le moindre écart désignerait un autre socket, c'est-à-dire
+    /// aucun. Le reste de la fiche — clé, rebond, options — n'entre pas dans ce condensé et n'a
+    /// rien à faire ici : le canal ne se connecte jamais lui-même.
+    static func controlEndpoint(
+        for host: TermixHost,
+        controlPath: String
+    ) throws(BuildError) -> ControlEndpoint {
+        try validate(host)
+
+        var options = [
+            "-o", "ControlPath=\(controlPath)",
+            // Ne jamais devenir maître : le canal se greffe sur la session de l'utilisateur, il
+            // n'ouvre pas de connexion pour son propre compte.
+            "-o", "ControlMaster=no",
+            // Aucune invite possible, ni mot de passe ni empreinte d'hôte à confirmer.
+            "-o", "BatchMode=yes",
+            // La pièce maîtresse. Sans maître vivant, `ssh` retomberait sur une connexion neuve :
+            // 2FA rejouée ou clé FIDO qui clignote pour un simple clic dans l'app. Avec ce
+            // ProxyCommand, cette voie échoue immédiatement, sans réseau et sans authentification,
+            // et le canal peut répondre honnêtement « indisponible ».
+            "-o", "ProxyCommand=/usr/bin/false",
+        ]
+        if let port = host.port {
+            guard (1...65535).contains(port) else { throw .invalidPort(port) }
+            options += ["-p", String(port)]
+        }
+
+        return ControlEndpoint(
+            hostID: host.id,
+            displayName: host.name,
+            options: options,
+            destination: destination(for: host)
+        )
     }
 
     // MARK: - Rebonds

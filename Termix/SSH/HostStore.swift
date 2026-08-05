@@ -96,11 +96,45 @@ final class HostStore {
         guard let host = self[id] else { return .failure(.unknownHost) }
         do {
             let arguments = try SSHCommandBuilder.arguments(
-                for: host, initialDirectory: initialDirectory
+                for: host, initialDirectory: initialDirectory, controlPath: controlPath()
             ) { self[$0] }
             return .success(SSHTarget(hostID: id, displayName: host.name, arguments: arguments))
         } catch {
             return .failure(error)
+        }
+    }
+
+    // MARK: - Canal de contrôle
+
+    /// Pourquoi le multiplexage est indisponible, s'il l'est. Les sessions s'ouvrent quand même,
+    /// mais le canal de contrôle ne pourra rien faire — autant que ça se voie.
+    private(set) var multiplexingError: String?
+
+    /// Canal de contrôle vers un hôte : `nil` si la fiche est invalide ou le socket indisponible.
+    ///
+    /// Le canal ne se connecte pas de lui-même. Sans session ouverte vers cet hôte, ses commandes
+    /// répondront `unavailable`, ce qui est le comportement voulu.
+    func controlChannel(for id: UUID) -> ControlChannel? {
+        guard let host = self[id], let path = controlPath(),
+              let endpoint = try? SSHCommandBuilder.controlEndpoint(for: host, controlPath: path)
+        else { return nil }
+        return ControlChannel(endpoint: endpoint)
+    }
+
+    /// `ControlPath` à passer à `ssh`, dossier créé et vérifié.
+    ///
+    /// Recalculé à chaque ouverture de session plutôt que mémorisé au lancement : deux `stat`, et
+    /// le dossier a pu être déplacé ou rouvert depuis. Un échec ne bloque pas la connexion — on
+    /// perd le multiplexage, pas le terminal.
+    private func controlPath() -> String? {
+        do {
+            let path = try ControlSocket.prepared()
+            multiplexingError = nil
+            return path
+        } catch {
+            multiplexingError = "canal de contrôle indisponible : \(error)"
+            AppLogger.ssh.error("socket de contrôle : \(String(describing: error))")
+            return nil
         }
     }
 

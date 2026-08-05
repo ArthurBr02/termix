@@ -129,6 +129,109 @@ struct ShellIntegrationTests {
         }
     }
 
+    // MARK: - Écriture atomique
+
+    /// Joue la commande d'écriture dans un vrai shell, contenu passé par l'entrée standard.
+    @discardableResult
+    private func write(_ content: String, to path: String) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", ShellIntegration.atomicWriteCommand(to: path)]
+        let input = Pipe()
+        process.standardInput = input
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        try process.run()
+        try input.fileHandleForWriting.write(contentsOf: Data(content.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "termix-write-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    @Test("Un fichier neuf est créé, fermé aux autres")
+    func writesNewFile() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "notes.txt").path
+
+        #expect(try write("bonjour\n", to: file) == 0)
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == "bonjour\n")
+
+        let attributes = try FileManager.default.attributesOfItem(atPath: file)
+        let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value ?? 0
+        #expect(mode & 0o077 == 0)
+    }
+
+    @Test("Les droits d'un fichier existant sont préservés")
+    func preservesExistingPermissions() throws {
+        // Le cas qui motive tout ça : un `/etc/cron.d/…` réécrit en 0600 serait silencieusement
+        // ignoré par cron, sans un message nulle part.
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "certbot").path
+
+        #expect(FileManager.default.createFile(
+            atPath: file, contents: Data("avant\n".utf8), attributes: [.posixPermissions: 0o644]
+        ))
+        #expect(try write("après\n", to: file) == 0)
+
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == "après\n")
+        let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? NSNumber
+        #expect(mode?.uint16Value == 0o644)
+    }
+
+    @Test("Aucun temporaire ne reste derrière")
+    func leavesNoTemporaryFile() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "crontab").path
+
+        try write("* * * * * true\n", to: file)
+        let contents = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(contents == ["crontab"])
+    }
+
+    @Test("Un chemin biscornu passe sans être interprété",
+          arguments: ["mon fichier", "l'été", "a;rm -rf .", "$(id)", "a b'c\"d"])
+    func handlesAwkwardPaths(name: String) throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: name).path
+
+        #expect(try write("contenu\n", to: file) == 0)
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == "contenu\n")
+    }
+
+    @Test("Un échec laisse la cible intacte plutôt que tronquée")
+    func failureLeavesTargetUntouched() throws {
+        // C'est la raison d'être du temporaire : un `cat > fichier` tronque dès l'ouverture, et
+        // une coupure au milieu du transfert laisserait une crontab amputée que le démon lira
+        // dans la minute.
+        let directory = try makeDirectory()
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: directory.path
+            )
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let file = directory.appending(path: "crontab").path
+        #expect(FileManager.default.createFile(atPath: file, contents: Data("avant\n".utf8)))
+
+        // Dossier en lecture seule : le temporaire ne peut pas être créé.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o500], ofItemAtPath: directory.path
+        )
+        #expect(try write("après\n", to: file) != 0)
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == "avant\n")
+    }
+
     // MARK: - Snippet
 
     @Test("Le snippet est encadré par ses marqueurs")

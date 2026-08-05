@@ -189,6 +189,124 @@ struct SSHCommandBuilderTests {
         let web = TermixHost(name: "Web", hostName: "10.0.0.1", proxyJumpID: bastion.id)
         #expect(throws: SSHCommandBuilder.BuildError.self) { try build(web, others: [bastion]) }
     }
+
+    // MARK: - Multiplexage
+
+    @Test("Sans chemin de socket, aucune option de multiplexage")
+    func noControlPathNoOptions() throws {
+        #expect(!(try build(TermixHost(name: "Web", hostName: "10.0.0.1")).contains { $0.hasPrefix("Control") }))
+    }
+
+    @Test("Les trois options de multiplexage sont posées, avant le --")
+    func multiplexingOptionsArePlaced() throws {
+        let host = TermixHost(name: "Web", hostName: "10.0.0.1")
+        let arguments = try SSHCommandBuilder.arguments(
+            for: host, controlPath: "/tmp/cm/%C"
+        ) { _ in nil }
+
+        #expect(arguments == [
+            "-tt",
+            "-o", "ControlMaster=auto",
+            "-o", "ControlPath=/tmp/cm/%C",
+            "-o", "ControlPersist=60",
+            "--", "10.0.0.1",
+        ])
+    }
+
+    @Test("Les options de la fiche précèdent celles du multiplexage")
+    func hostOptionsWinOverMultiplexing() throws {
+        // `ssh` retient la **première** valeur obtenue pour une option : c'est ce qui permet à un
+        // `ControlMaster=no` écrit dans la fiche de désactiver le multiplexage pour un serveur qui
+        // le supporte mal, sans code dédié.
+        let host = TermixHost(
+            name: "Vieux", hostName: "10.0.0.1", extraOptions: ["ControlMaster=no"]
+        )
+        let arguments = try SSHCommandBuilder.arguments(
+            for: host, controlPath: "/tmp/cm/%C"
+        ) { _ in nil }
+
+        let theirs = try #require(arguments.firstIndex(of: "ControlMaster=no"))
+        let ours = try #require(arguments.firstIndex(of: "ControlMaster=auto"))
+        #expect(theirs < ours)
+    }
+
+    @Test("Le cd de reprise reste le tout dernier argument")
+    func resumeCommandStaysLast() throws {
+        let host = TermixHost(name: "Web", hostName: "10.0.0.1")
+        let arguments = try SSHCommandBuilder.arguments(
+            for: host, initialDirectory: "/srv/app", controlPath: "/tmp/cm/%C"
+        ) { _ in nil }
+
+        #expect(arguments.last?.hasPrefix("cd -- '/srv/app'") == true)
+        #expect(arguments[arguments.count - 2] == "10.0.0.1")
+    }
+}
+
+@Suite("Endpoint du canal de contrôle")
+struct ControlEndpointTests {
+
+    private func endpoint(_ host: TermixHost, path: String = "/tmp/cm/%C") throws -> ControlEndpoint {
+        try SSHCommandBuilder.controlEndpoint(for: host, controlPath: path)
+    }
+
+    @Test("Les options interdisent toute connexion neuve")
+    func neverOpensAFreshConnection() throws {
+        // Le cœur du canal : sans maître vivant, `ssh` retomberait sur une connexion complète,
+        // donc 2FA rejouée et clé FIDO qui clignote pour un simple clic dans l'app.
+        let options = try endpoint(TermixHost(name: "Web", hostName: "10.0.0.1")).options
+        #expect(options.contains("ProxyCommand=/usr/bin/false"))
+        #expect(options.contains("ControlMaster=no"))
+        #expect(options.contains("BatchMode=yes"))
+        #expect(options.contains("ControlPath=/tmp/cm/%C"))
+    }
+
+    @Test("Le port suit, parce que %C en dépend")
+    func portIsCarried() throws {
+        // `%C` est le condensé de `%l%h%p%r` : oublier le port désignerait un autre socket, donc
+        // aucun, et le canal se croirait indisponible alors qu'une session est ouverte.
+        let host = TermixHost(name: "Web", hostName: "10.0.0.1", user: "deploy", port: 2222)
+        let endpoint = try endpoint(host)
+        #expect(endpoint.options.contains("2222"))
+        #expect(endpoint.destination == "deploy@10.0.0.1")
+    }
+
+    @Test("Ni clé ni rebond : ils n'entrent pas dans %C et le canal ne se connecte pas")
+    func connectionDetailsAreLeftOut() throws {
+        let bastion = TermixHost(name: "Bastion", hostName: "b.example.net")
+        let host = TermixHost(
+            name: "Web",
+            hostName: "10.0.0.1",
+            identityFile: "/keys/id_ed25519",
+            proxyJumpID: bastion.id,
+            extraOptions: ["ServerAliveInterval=30"]
+        )
+        let options = try endpoint(host).options
+        #expect(!options.contains("-i"))
+        #expect(!options.contains("-J"))
+        #expect(!options.contains("ServerAliveInterval=30"))
+    }
+
+    @Test("Une commande part sans tty, après un --")
+    func commandArgumentsCloseOptionParsing() throws {
+        let arguments = try endpoint(TermixHost(name: "Web", hostName: "10.0.0.1"))
+            .arguments(running: "uptime")
+        #expect(arguments.contains("-T"))
+        let dash = try #require(arguments.firstIndex(of: "--"))
+        #expect(Array(arguments[dash...]) == ["--", "10.0.0.1", "uptime"])
+    }
+
+    @Test("Le verbe de multiplexage ne porte pas de commande")
+    func verbArguments() throws {
+        let arguments = try endpoint(TermixHost(name: "Web", hostName: "10.0.0.1"))
+            .arguments(verb: "check")
+        #expect(arguments.suffix(4) == ["-O", "check", "--", "10.0.0.1"])
+    }
+
+    @Test("Une fiche piégée est refusée ici aussi")
+    func rejectsHostileHost() {
+        let host = TermixHost(name: "Piège", hostName: "-oProxyCommand=touch /tmp/pwned")
+        #expect(throws: SSHCommandBuilder.BuildError.self) { try endpoint(host) }
+    }
 }
 
 @Suite("Document des hôtes")
