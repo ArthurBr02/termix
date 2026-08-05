@@ -11,6 +11,7 @@ add_library(termix_core
     grid/GridEngine.cpp
     grid/GridGeometry.cpp
     grid/GridLayout.cpp
+    sftp/SFTPWire.cpp
     snippets/SnippetTemplate.cpp
     ssh/ControlChannel.cpp
     ssh/SSHCommandBuilder.cpp

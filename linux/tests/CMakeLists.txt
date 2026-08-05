@@ -17,6 +17,7 @@ add_executable(termix_tests
     Osc7ParserTests.cpp
     PathsTests.cpp
     ResultTests.cpp
+    SFTPWireTests.cpp
     SSHCommandBuilderTests.cpp
     ShellIntegrationTests.cpp
     SnippetTemplateTests.cpp
