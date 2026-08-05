@@ -371,6 +371,76 @@ final class AppState {
         pendingBroadcast = nil
     }
 
+    // MARK: - Snippets
+
+    /// Où part un snippet.
+    enum SnippetDestination: String, CaseIterable, Identifiable {
+        case focused
+        case broadcastGroup
+        case allPanes
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .focused: "Pane focalisé"
+            case .broadcastGroup: "Groupe d'écoute"
+            case .allPanes: "Tous les panes"
+            }
+        }
+    }
+
+    /// Snippet en attente de ses variables, ou d'un choix de destination.
+    var pendingSnippet: Snippet?
+    /// La palette est ouverte.
+    var isShowingPalette = false
+
+    func requestSnippet(_ snippet: Snippet) {
+        isShowingPalette = false
+        pendingSnippet = snippet
+    }
+
+    func dismissSnippet() {
+        pendingSnippet = nil
+    }
+
+    /// Compose la commande et l'envoie aux panes visés.
+    func run(_ snippet: Snippet, values: [String: String], to destination: SnippetDestination) {
+        pendingSnippet = nil
+        let command = SnippetTemplate.render(snippet.body, with: values)
+        let cells = self.cells(for: destination)
+        guard !cells.isEmpty else { return }
+
+        // Une commande seulement déposée au prompt n'exécute rien : le contrôle se fait à la
+        // validation, par le même chemin que la frappe manuelle.
+        if snippet.sendsImmediately, let danger = firstDanger(in: [command], over: cells) {
+            pendingCommand = PendingCommand(
+                origin: cells[0],
+                targets: Array(cells.dropFirst()),
+                line: command,
+                match: danger.match,
+                payload: Array((command + "\r").utf8),
+                machines: cells.compactMap(machineName)
+            )
+            return
+        }
+
+        let payload = Array((snippet.sendsImmediately ? command + "\r" : command).utf8)
+        for cell in cells { sessions[cell]?.forward(payload[...]) }
+        if let first = cells.first { focusSoon(first) }
+    }
+
+    func cells(for destination: SnippetDestination) -> [UUID] {
+        switch destination {
+        case .focused:
+            [focusedCell].compactMap { $0 }.filter { sessions[$0] != nil }
+        case .broadcastGroup:
+            layout.cells.map(\.id).filter { broadcaster.members.contains($0) && sessions[$0] != nil }
+        case .allPanes:
+            layout.cells.map(\.id).filter { sessions[$0] != nil }
+        }
+    }
+
     // MARK: - Hôtes
 
     /// Dernière erreur de préparation d'une connexion, à présenter à l'utilisateur.

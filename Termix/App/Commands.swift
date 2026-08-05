@@ -25,6 +25,12 @@ struct TermixCommands: Commands {
 
             Divider()
 
+            Button("Palette…") { state?.isShowingPalette = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(state == nil)
+
+            Divider()
+
             // Rattachés au groupe « nouveau » et non à `.saveItem` : Termix n'est pas une app à
             // documents, ce groupe-là est vide, et SwiftUI jette silencieusement ce qu'on y
             // accroche — les deux entrées n'apparaissaient nulle part dans le menu.

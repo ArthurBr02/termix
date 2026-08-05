@@ -120,28 +120,32 @@ struct TerminalPaneView: View {
             }
 
             if session != nil {
-                Button {
+                paneButton(
+                    isBroadcasting
+                        ? "antenna.radiowaves.left.and.right"
+                        : "antenna.radiowaves.left.and.right.slash",
+                    help: isBroadcasting
+                        ? "Retirer ce pane du groupe d'écoute — il ne recevra plus la saisie diffusée"
+                        : "Mettre ce pane en écoute : il recevra ce qui est tapé dans les autres panes du groupe",
+                    tint: isBroadcasting ? .orange : .secondary
+                ) {
                     state.toggleBroadcast(cell.id)
-                } label: {
-                    Image(systemName: isBroadcasting
-                          ? "antenna.radiowaves.left.and.right"
-                          : "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: 9, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(isBroadcasting ? .orange : .secondary)
-                .help(isBroadcasting
-                      ? "Retirer ce pane du groupe d'écoute"
-                      : "Mettre ce pane en écoute de la saisie diffusée")
             }
 
-            paneButton("rectangle.split.2x1", help: "Scinder verticalement") {
+            paneButton(
+                "rectangle.split.2x1",
+                help: "Scinder verticalement — un nouveau pane à droite (Cmd+D)"
+            ) {
                 state.split(cell.id, axis: .columns)
             }
-            paneButton("rectangle.split.1x2", help: "Scinder horizontalement") {
+            paneButton(
+                "rectangle.split.1x2",
+                help: "Scinder horizontalement — un nouveau pane en dessous (Cmd+Maj+D)"
+            ) {
                 state.split(cell.id, axis: .rows)
             }
-            paneButton("xmark", help: "Fermer le pane") {
+            paneButton("xmark", help: "Fermer le pane et couper sa session (Cmd+W)") {
                 state.close(cell.id)
             }
         }
@@ -159,12 +163,23 @@ struct TerminalPaneView: View {
         return isFocused ? Color.accentColor.opacity(0.12) : Color(nsColor: .windowBackgroundColor)
     }
 
-    private func paneButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    /// Bouton d'en-tête, avec son infobulle.
+    ///
+    /// L'infobulle est posée sur l'image autant que sur le bouton : sur un bouton `.plain`, la
+    /// zone de survol est celle du contenu, et sans `contentShape` les quelques points de marge
+    /// autour du glyphe ne déclenchent rien.
+    private func paneButton(
+        _ symbol: String, help: String, tint: Color = .secondary, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
+            Image(systemName: symbol)
+                .font(.system(size: 9, weight: .semibold))
+                .frame(width: 16, height: 16)
+                .contentShape(.rect)
+                .help(help)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(tint)
         .help(help)
     }
 

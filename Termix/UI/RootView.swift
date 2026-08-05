@@ -7,6 +7,7 @@ struct RootView: View {
     let layouts: LayoutStore
     let hosts: HostStore
     let workspaces: WorkspaceStore
+    let snippets: SnippetStore
 
     @Environment(\.openWindow) private var openWindow
 
@@ -24,6 +25,8 @@ struct RootView: View {
     private enum ActiveSheet: Identifiable {
         case danger(AppState.PendingCommand)
         case broadcast(AppState.PendingBroadcast)
+        case snippet(Snippet)
+        case palette
         case naming(NamingRequest)
         case shellIntegration(String)
         case drop(AppState.PendingDrop)
@@ -32,6 +35,8 @@ struct RootView: View {
             switch self {
             case let .danger(pending): "danger-\(pending.id)"
             case let .broadcast(pending): "broadcast-\(pending.id)"
+            case let .snippet(snippet): "snippet-\(snippet.id)"
+            case .palette: "palette"
             case let .naming(request): "naming-\(request.rawValue)"
             case .shellIntegration: "shell-integration"
             case let .drop(drop): "drop-\(drop.id)"
@@ -50,6 +55,8 @@ struct RootView: View {
         // Une frappe retenue passe avant tout le reste : elle bloque le clavier de l'utilisateur.
         if let pending = state.pendingCommand { return .danger(pending) }
         if let pending = state.pendingBroadcast { return .broadcast(pending) }
+        if let snippet = state.pendingSnippet { return .snippet(snippet) }
+        if state.isShowingPalette { return .palette }
         if let drop = state.pendingDrop { return .drop(drop) }
         if let name = state.shellIntegrationRequest { return .shellIntegration(name) }
         if let naming { return .naming(naming) }
@@ -61,6 +68,10 @@ struct RootView: View {
             state.cancelPendingCommand()
         } else if state.pendingBroadcast != nil {
             state.cancelPendingBroadcast()
+        } else if state.pendingSnippet != nil {
+            state.dismissSnippet()
+        } else if state.isShowingPalette {
+            state.isShowingPalette = false
         } else if state.pendingDrop != nil {
             state.pendingDrop = nil
         } else if state.shellIntegrationRequest != nil {
@@ -77,6 +88,7 @@ struct RootView: View {
                 layouts: layouts,
                 hosts: hosts,
                 workspaces: workspaces,
+                snippets: snippets,
                 openInNewTab: { openWindow(value: $0.id) }
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 340)
@@ -114,6 +126,23 @@ struct RootView: View {
                     confirm: { state.confirmPendingBroadcast() },
                     cancel: { state.cancelPendingBroadcast() }
                 )
+            case let .snippet(snippet):
+                SnippetRunSheet(
+                    snippet: snippet,
+                    state: state,
+                    run: { snippet, values, destination in
+                        state.run(snippet, values: values, to: destination)
+                    },
+                    cancel: { state.dismissSnippet() }
+                )
+            case .palette:
+                CommandPalette(
+                    hosts: hosts,
+                    workspaces: workspaces,
+                    layouts: layouts,
+                    snippets: snippets,
+                    perform: activate
+                )
             case .naming(.layout):
                 NameSheet(title: "Enregistrer la disposition", name: $layoutName) { name in
                     Task { await layouts.save(state.layout, named: name) }
@@ -149,6 +178,7 @@ struct RootView: View {
             await layouts.load()
             await hosts.load()
             await workspaces.load()
+            await snippets.load()
 
             if let workspaceID, let workspace = workspaces[workspaceID] {
                 open(workspace)
@@ -162,6 +192,21 @@ struct RootView: View {
             focusInitialPane()
         }
         .onDisappear { state.shutdown() }
+    }
+
+    /// Ce que fait la palette une fois l'entrée choisie.
+    private func activate(_ entry: CommandPalette.Entry) {
+        state.isShowingPalette = false
+        switch entry.kind {
+        case let .host(id):
+            state.openHost(id)
+        case let .workspace(id):
+            if let workspace = workspaces[id] { open(workspace) }
+        case let .layout(id):
+            if let layout = layouts.layouts.first(where: { $0.id == id }) { state.apply(layout) }
+        case let .snippet(id):
+            if let snippet = snippets[id] { state.requestSnippet(snippet) }
+        }
     }
 
     private func open(_ workspace: Workspace) {

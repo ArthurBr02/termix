@@ -6,6 +6,7 @@ struct SidebarView: View {
     let layouts: LayoutStore
     let hosts: HostStore
     let workspaces: WorkspaceStore
+    let snippets: SnippetStore
     /// Ouvre un workspace dans un nouvel onglet.
     let openInNewTab: (Workspace) -> Void
 
@@ -16,16 +17,21 @@ struct SidebarView: View {
     @State private var editingHost: HostEditorTarget?
     @State private var deletionCandidate: TermixHost?
     @State private var channelReport: ChannelReport?
+    @State private var editingSnippet: SnippetEditorTarget?
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         List {
             workspacesSection
             hostsSection
+            snippetsSection
             layoutsSection
             problemsSection
         }
         .listStyle(.sidebar)
+        .sheet(item: $editingSnippet) { target in
+            SnippetEditor(existing: target.snippet, snippets: snippets)
+        }
         .sheet(item: $renamingLayout) { layout in
             NameSheet(title: "Renommer la disposition", name: $layoutName) { name in
                 Task { await layouts.rename(layout.id, to: name) }
@@ -177,6 +183,47 @@ struct SidebarView: View {
         }
     }
 
+    // MARK: - Snippets
+
+    private var snippetsSection: some View {
+        Section {
+            if snippets.snippets.isEmpty {
+                Text("Aucun snippet. Utilisez « + » pour en créer un.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(snippets.snippets) { snippet in
+                SnippetRow(snippet: snippet) { state.requestSnippet(snippet) }
+                    .contextMenu {
+                        Button("Envoyer…") { state.requestSnippet(snippet) }
+                        Divider()
+                        Button("Modifier…") { editingSnippet = SnippetEditorTarget(snippet: snippet) }
+                        Button("Dupliquer") {
+                            var copy = snippet
+                            copy.id = UUID()
+                            copy.name = "\(snippet.name) (copie)"
+                            Task { await snippets.save(copy) }
+                        }
+                        Button("Supprimer", role: .destructive) {
+                            Task { await snippets.delete(snippet.id) }
+                        }
+                    }
+            }
+        } header: {
+            HStack {
+                Text("Snippets")
+                Spacer()
+                Button {
+                    editingSnippet = SnippetEditorTarget(snippet: nil)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.plain)
+                .help("Nouveau snippet")
+            }
+        }
+    }
+
     // MARK: - Dispositions
 
     private var layoutsSection: some View {
@@ -207,7 +254,7 @@ struct SidebarView: View {
     private var problemsSection: some View {
         let messages = [
             layouts.lastError, hosts.lastError, hosts.multiplexingError,
-            workspaces.lastError, state.lastConnectionError,
+            workspaces.lastError, snippets.lastError, state.lastConnectionError,
         ].compactMap(\.self)
         if !messages.isEmpty {
             Section("Problèmes") {
@@ -321,6 +368,40 @@ private struct HostRow: View {
         }
         .buttonStyle(.plain)
         .help(host.note ?? host.subtitle)
+    }
+}
+
+private struct SnippetRow: View {
+    let snippet: Snippet
+    let send: () -> Void
+
+    var body: some View {
+        Button(action: send) {
+            HStack(spacing: 8) {
+                Image(systemName: "text.append")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(snippet.name).lineLimit(1)
+                        if !snippet.variables.isEmpty {
+                            Image(systemName: "curlybraces")
+                                .font(.system(size: 8))
+                                .foregroundStyle(.tint)
+                                .help("\(snippet.variables.count) variable(s) à remplir")
+                        }
+                    }
+                    Text(snippet.body)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(snippet.note ?? snippet.body)
     }
 }
 

@@ -7,6 +7,7 @@ struct TermixApp: App {
     @State private var layouts = LayoutStore()
     @State private var hosts = HostStore()
     @State private var workspaces = WorkspaceStore()
+    @State private var snippets = SnippetStore()
 
     var body: some Scene {
         // `WindowGroup(for:)` plutôt qu'un groupe simple : c'est ce qui permet d'ouvrir un
@@ -17,7 +18,8 @@ struct TermixApp: App {
                 workspaceID: workspaceID,
                 layouts: layouts,
                 hosts: hosts,
-                workspaces: workspaces
+                workspaces: workspaces,
+                snippets: snippets
             )
             // Chaque fenêtre de workspace partage le même identifiant d'onglet : c'est ce qui
             // autorise macOS à les regrouper en onglets natifs (voir WindowConfigurator).
