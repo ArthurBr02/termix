@@ -254,7 +254,9 @@ private struct FileRow: View {
             Image(systemName: symbol)
                 .foregroundStyle(isDirectory ? .blue : .secondary)
                 .frame(width: 16)
-            Text(name).lineLimit(1)
+            Text(name)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let permissions, permissions != 0 {
                 Text(String(format: "%o", permissions & 0o7777))
@@ -305,8 +307,8 @@ private struct TransferList: View {
                         Text(transfer.destination)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.head)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     switch transfer.state {
@@ -389,8 +391,9 @@ private struct EditSessionList: View {
             Text(reason)
                 .font(.caption2)
                 .foregroundStyle(.orange)
-                .lineLimit(1)
-                .help(reason)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 }

@@ -86,9 +86,10 @@ struct SchedulerView: View {
                 }
             }
             Section {
-                Text(footnote)
+                Label("Timers utilisateur non listés", systemImage: "info.circle")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .help(footnote)
             }
         }
         .listStyle(.sidebar)
@@ -99,24 +100,29 @@ struct SchedulerView: View {
             Image(systemName: branch.requiresRoot ? "lock.shield" : "person.crop.circle")
                 .foregroundStyle(model.lockReason(for: branch) == nil ? Color.secondary : .orange)
             VStack(alignment: .leading, spacing: 1) {
-                Text(branch.title).lineLimit(1)
+                Text(branch.title)
+                    .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 if branch.isIgnoredByCron {
                     Text("ignoré par cron : le nom contient un caractère interdit")
                         .font(.caption2)
                         .foregroundStyle(.orange)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .help(model.lockReason(for: branch) ?? branch.id)
     }
 
-    /// Dire ce qu'on ne montre pas vaut mieux qu'un « aucun timer » mensonger.
+    /// Dire ce qu'on ne montre pas vaut mieux qu'un « aucun timer » mensonger — mais une ligne
+    /// suffit à l'écran, le détail va dans l'infobulle.
     private var footnote: String {
         """
-        Les timers `systemctl --user` ne sont pas listés : depuis une session non interactive, \
-        Termix ne peut pas les voir, et afficher « aucun timer » serait faux.
-        Les dossiers /etc/cron.{hourly,daily,weekly,monthly} ne contiennent pas de cron mais des \
-        scripts lancés par run-parts, sans horaire à éditer.
+        Les timers `systemctl --user` sont invisibles depuis une session non interactive : \
+        Termix ne peut pas les lister, et afficher « aucun timer » serait faux. \
+        Les dossiers /etc/cron.{hourly,daily,weekly,monthly} contiennent des scripts lancés par \
+        run-parts, sans horaire à éditer.
         """
     }
 
@@ -234,7 +240,8 @@ struct SchedulerView: View {
             Text(row.text)
                 .font(.callout.monospaced())
                 .foregroundStyle(.tertiary)
-                .lineLimit(1)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
         case .blank:
             EmptyView()
         case let .unreadable(reason):
@@ -272,7 +279,9 @@ struct SchedulerView: View {
                 Text(entry.command)
                     .font(.callout.monospaced())
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                 if entry.hasUnescapedPercent {
                     Label("le « % » non échappé coupe la commande : la suite part sur son entrée standard",
                           systemImage: "text.insert")
@@ -343,8 +352,7 @@ struct SchedulerView: View {
                 ContentUnavailableView(
                     "Aucun timer système",
                     systemImage: "timer",
-                    description: Text("Les timers utilisateur ne sont pas listés — voir la note "
-                                      + "en bas de la colonne de gauche.")
+                    description: Text("Les timers utilisateur ne sont pas listés.")
                 )
             }
         }

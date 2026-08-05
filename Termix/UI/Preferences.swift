@@ -41,11 +41,14 @@ struct DangerRulesSettings: View {
                         .labelsHidden()
 
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(rule.name).lineLimit(1)
+                            Text(rule.name)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(rule.pattern)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         if rule.isBuiltIn {

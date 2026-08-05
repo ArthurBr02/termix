@@ -99,6 +99,8 @@ struct SidebarView: View {
                 Text("Aucun workspace. Cmd+Maj+S pour enregistrer celui-ci.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(workspaces.workspaces) { workspace in
                 WorkspaceRow(
@@ -139,6 +141,8 @@ struct SidebarView: View {
                 Text("Aucun hôte. Utilisez « + » pour en créer un.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(hosts.hosts) { host in
                 HostRow(host: host) { state.openHost(host.id) }
@@ -192,6 +196,8 @@ struct SidebarView: View {
                 Text("Aucun snippet. Utilisez « + » pour en créer un.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(snippets.snippets) { snippet in
                 SnippetRow(snippet: snippet) { state.requestSnippet(snippet) }
@@ -233,6 +239,8 @@ struct SidebarView: View {
                 Text("Aucune disposition enregistrée")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(layouts.layouts) { layout in
                 LayoutRow(layout: layout) { state.apply(layout) }
@@ -260,9 +268,14 @@ struct SidebarView: View {
         if !messages.isEmpty {
             Section("Problèmes") {
                 ForEach(messages, id: \.self) { message in
+                    // Un message d'erreur tronqué ne sert à rien : c'est justement le texte qu'il
+                    // faut pouvoir lire en entier.
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
         }
@@ -301,7 +314,8 @@ private struct WorkspaceRow: View {
                     .frame(width: 34, height: 24)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(workspace.name).lineLimit(1)
+                        Text(workspace.name).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         if isCurrent {
                             Image(systemName: "circle.fill")
                                 .font(.system(size: 5))
@@ -351,7 +365,8 @@ private struct HostRow: View {
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(host.name).lineLimit(1)
+                        Text(host.name).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         if host.isProduction {
                             Text("PROD")
                                 .font(.system(size: 8, weight: .bold))
@@ -361,7 +376,8 @@ private struct HostRow: View {
                     Text(host.subtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -384,7 +400,8 @@ private struct SnippetRow: View {
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(snippet.name).lineLimit(1)
+                        Text(snippet.name).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         if !snippet.variables.isEmpty {
                             Image(systemName: "curlybraces")
                                 .font(.system(size: 8))
@@ -395,7 +412,8 @@ private struct SnippetRow: View {
                     Text(snippet.body)
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -419,7 +437,8 @@ private struct LayoutRow: View {
                 LayoutThumbnail(layout: layout)
                     .frame(width: 34, height: 24)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(layout.name).lineLimit(1)
+                    Text(layout.name).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("\(layout.cells.count) panes")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
