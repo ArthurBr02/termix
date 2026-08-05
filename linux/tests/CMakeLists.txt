@@ -12,7 +12,10 @@ add_executable(termix_tests
     DangerGuardTests.cpp
     GridEngineTests.cpp
     GridGeometryTests.cpp
+    Iso8601Tests.cpp
+    JsonStoreTests.cpp
     Osc7ParserTests.cpp
+    PathsTests.cpp
     ResultTests.cpp
     SSHCommandBuilderTests.cpp
     ShellIntegrationTests.cpp

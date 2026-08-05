@@ -142,4 +142,16 @@ struct GridLayoutError {
     [[nodiscard]] std::string message() const;
 };
 
+/// Document `layouts.json`.
+struct LayoutsDocument {
+    static constexpr const char* filename = "layouts.json";
+    static constexpr int currentSchemaVersion = 1;
+
+    int schemaVersion = currentSchemaVersion;
+    std::vector<GridLayout> layouts;
+};
+
+void to_json(nlohmann::json& json, const LayoutsDocument& document);
+void from_json(const nlohmann::json& json, LayoutsDocument& document);
+
 }  // namespace termix

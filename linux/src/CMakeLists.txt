@@ -17,6 +17,9 @@ add_library(termix_core
     ssh/ShellIntegration.cpp
     ssh/TermixHost.cpp
     support/FuzzyMatch.cpp
+    support/Iso8601.cpp
+    support/JsonStore.cpp
+    support/Paths.cpp
     support/Result.cpp
     support/Uuid.cpp
     terminal/DangerGuard.cpp

@@ -144,6 +144,15 @@ GridLayoutError GridLayoutError::redundantTrackBoundary(GridAxis axis, int bound
     return make(Kind::RedundantTrackBoundary, axis, 0, 0, 0, std::nullopt, 0, 0, 0, boundary);
 }
 
+void to_json(nlohmann::json& json, const LayoutsDocument& document) {
+    json = nlohmann::json{{"schemaVersion", document.schemaVersion}, {"layouts", document.layouts}};
+}
+
+void from_json(const nlohmann::json& json, LayoutsDocument& document) {
+    document.schemaVersion = json.at("schemaVersion").get<int>();
+    document.layouts = json.at("layouts").get<std::vector<GridLayout>>();
+}
+
 std::string GridLayoutError::message() const {
     switch (kind) {
     case Kind::EmptyTracks:

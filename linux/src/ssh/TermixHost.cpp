@@ -1,5 +1,7 @@
 #include "ssh/TermixHost.hpp"
 
+#include "support/JsonDate.hpp"
+
 #include <nlohmann/json.hpp>
 
 namespace termix {
@@ -58,7 +60,7 @@ void from_json(const nlohmann::json& json, TermixHost& host) {
     host.identityFile = getIfPresent<std::string>(json, "identityFile");
     host.proxyJumpID = getIfPresent<Uuid>(json, "proxyJumpID");
     host.symbolName = getIfPresent<std::string>(json, "symbolName");
-    host.lastConnected = getIfPresent<std::string>(json, "lastConnected");
+    host.lastConnected = readOptionalDate(json, "lastConnected");
     host.note = getIfPresent<std::string>(json, "note");
 }
 
