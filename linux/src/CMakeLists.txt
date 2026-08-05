@@ -10,6 +10,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 add_library(termix_core
     support/Result.cpp
     support/Uuid.cpp
+    terminal/DangerGuard.cpp
     terminal/Osc7Parser.cpp
     terminal/TypedLine.cpp
 )

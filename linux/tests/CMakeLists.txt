@@ -9,6 +9,7 @@ FetchContent_MakeAvailable(Catch2)
 # Un fichier par suite Swift, mêmes noms de cas : c'est le contrat de parité entre les deux
 # implémentations (règle 7 du CLAUDE.md racine).
 add_executable(termix_tests
+    DangerGuardTests.cpp
     Osc7ParserTests.cpp
     ResultTests.cpp
     TypedLineTests.cpp
