@@ -17,6 +17,7 @@ struct SidebarView: View {
     @State private var deletionCandidate: TermixHost?
     @State private var channelReport: ChannelReport?
     @State private var probingHost: TermixHost?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         List {
@@ -142,6 +143,8 @@ struct SidebarView: View {
                     .contextMenu {
                         Button("Ouvrir dans ce pane") { state.openHost(host.id) }
                         Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
+                        Divider()
+                        Button("Explorer les fichiers…") { openWindow(id: FileBrowserWindow.identifier, value: host.id) }
                         Divider()
                         Button("Tester le canal de contrôle") { testControlChannel(host) }
                         Button("Diagnostic SFTP…") { probingHost = host }

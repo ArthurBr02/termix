@@ -24,5 +24,15 @@ struct TermixApp: App {
             .background(WindowConfigurator(tabbingIdentifier: WindowTabbing.workspaceIdentifier))
         }
         .commands { TermixCommands() }
+
+        // Fenêtre à part plutôt qu'une feuille : on garde le terminal visible pendant qu'on
+        // transfère, et plusieurs hôtes peuvent s'explorer en parallèle.
+        WindowGroup(id: FileBrowserWindow.identifier, for: UUID.self) { $hostID in
+            if let hostID, let host = hosts[hostID] {
+                FileBrowserView(host: host) { hosts[$0] }
+            } else {
+                ContentUnavailableView("Hôte introuvable", systemImage: "server.rack")
+            }
+        }
     }
 }

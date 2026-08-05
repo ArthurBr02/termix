@@ -144,6 +144,130 @@ actor SFTPService {
         }
     }
 
+    /// Un transfert avance par morceaux pour deux raisons : la progression, et le fait qu'un
+    /// fichier de plusieurs gigaoctets ne tient pas en mémoire.
+    static let chunkSize = 32 * 1024
+
+    func upload(
+        from localPath: String,
+        to remotePath: String,
+        progress: @Sendable @escaping (Double) -> Void
+    ) async throws(ServiceError) {
+        let sftp = try await connected()
+        guard let handle = FileHandle(forReadingAtPath: localPath) else {
+            throw .operation("« \(localPath) » est illisible")
+        }
+        defer { try? handle.close() }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: localPath)
+        let total = (attributes?[.size] as? NSNumber)?.uint64Value ?? 0
+
+        do {
+            try await sftp.withFile(
+                filePath: remotePath, flags: [.write, .create, .truncate]
+            ) { file in
+                var offset: UInt64 = 0
+                while true {
+                    try Task.checkCancellation()
+                    guard let chunk = try handle.read(upToCount: Self.chunkSize), !chunk.isEmpty
+                    else { break }
+                    try await file.write(ByteBuffer(data: chunk), at: offset)
+                    offset += UInt64(chunk.count)
+                    progress(Double(offset) / Double(max(total, 1)))
+                }
+            }
+        } catch is CancellationError {
+            // Le fichier distant reste tronqué : c'est visible, et le dire vaut mieux que de
+            // laisser croire à un transfert complet.
+            throw .operation("transfert annulé : « \(remotePath) » est incomplet")
+        } catch {
+            throw .operation("envoi de « \(remotePath) » : \(readable(error))")
+        }
+        progress(1)
+    }
+
+    func download(
+        from remotePath: String,
+        to localPath: String,
+        progress: @Sendable @escaping (Double) -> Void
+    ) async throws(ServiceError) {
+        let sftp = try await connected()
+        guard FileManager.default.createFile(atPath: localPath, contents: nil) else {
+            throw .operation("« \(localPath) » n'a pas pu être créé")
+        }
+        guard let handle = FileHandle(forWritingAtPath: localPath) else {
+            throw .operation("« \(localPath) » n'a pas pu être ouvert")
+        }
+        defer { try? handle.close() }
+
+        do {
+            try await sftp.withFile(filePath: remotePath, flags: .read) { file in
+                let total = try await file.readAttributes().size ?? 0
+                var offset: UInt64 = 0
+                while true {
+                    try Task.checkCancellation()
+                    var chunk = try await file.read(
+                        from: offset, length: UInt32(Self.chunkSize)
+                    )
+                    guard let data = chunk.readData(length: chunk.readableBytes), !data.isEmpty
+                    else { break }
+                    try handle.write(contentsOf: data)
+                    offset += UInt64(data.count)
+                    progress(Double(offset) / Double(max(total, 1)))
+                    if offset >= total { break }
+                }
+            }
+        } catch is CancellationError {
+            try? FileManager.default.removeItem(atPath: localPath)
+            throw .operation("transfert annulé")
+        } catch {
+            try? FileManager.default.removeItem(atPath: localPath)
+            throw .operation("réception de « \(remotePath) » : \(readable(error))")
+        }
+        progress(1)
+    }
+
+    /// Envoie un dossier avec son contenu. Les dossiers déjà présents ne sont pas une erreur.
+    func uploadDirectory(
+        from localPath: String,
+        to remotePath: String,
+        progress: @Sendable @escaping (Double) -> Void
+    ) async throws(ServiceError) {
+        let manager = FileManager.default
+        let files = Self.walk(localPath)
+        try? await createDirectory(remotePath)
+
+        for (index, relative) in files.enumerated() {
+            if Task.isCancelled { throw .operation("envoi annulé") }
+            let source = "\(localPath)/\(relative)"
+            let target = "\(remotePath)/\(relative)"
+            var isDirectory: ObjCBool = false
+            guard manager.fileExists(atPath: source, isDirectory: &isDirectory) else { continue }
+
+            if isDirectory.boolValue {
+                try? await createDirectory(target)
+            } else {
+                let done = Double(index) / Double(max(files.count, 1))
+                let step = 1 / Double(max(files.count, 1))
+                try await upload(from: source, to: target) { fraction in
+                    progress(done + fraction * step)
+                }
+            }
+        }
+        progress(1)
+    }
+
+    /// Chemins relatifs d'une arborescence locale, dossiers compris, parents avant enfants.
+    private nonisolated static func walk(_ root: String) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: URL(filePath: root), includingPropertiesForKeys: nil
+        ) else { return [] }
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        return enumerator
+            .compactMap { $0 as? URL }
+            .map { $0.path.replacingOccurrences(of: prefix, with: "") }
+            .sorted { $0.count < $1.count }
+    }
+
     func createDirectory(_ path: String) async throws(ServiceError) {
         let sftp = try await connected()
         do {
