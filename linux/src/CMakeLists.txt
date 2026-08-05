@@ -8,6 +8,9 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 # Types purs et persistance. Aucune dépendance d'interface — voir la règle 6 du CLAUDE.md racine.
 add_library(termix_core
+    grid/GridEngine.cpp
+    grid/GridGeometry.cpp
+    grid/GridLayout.cpp
     snippets/SnippetTemplate.cpp
     ssh/ControlChannel.cpp
     ssh/SSHCommandBuilder.cpp
