@@ -2,14 +2,9 @@ import Foundation
 
 /// Exécute un programme hors shell et rend tout ce qu'il a écrit.
 ///
-/// `Process` n'est pas `Sendable`. Il est donc enfermé dans cet acteur et n'en sort jamais : c'est
-/// ce qui permet au minuteur de le tuer sans avoir à contourner la concurrence stricte par un
-/// `@unchecked Sendable`.
-///
-/// Les sorties ne transitent pas par des `Pipe` mais par des fichiers temporaires **délités dès
-/// leur ouverture** : le descripteur reste valide, plus rien n'est visible dans le système de
-/// fichiers, et surtout il n'y a pas d'interblocage possible — un tampon de pipe plein suspend le
-/// processus fils pendant qu'on attend sa mort, et la commande ne se terminerait jamais.
+/// `Process` est enfermé dans l'acteur — sinon le minuteur ne pourrait pas le tuer sans contourner
+/// la concurrence stricte. Les sorties passent par des fichiers temporaires plutôt que par des
+/// `Pipe` : un tampon de pipe plein suspendrait le fils pendant qu'on attend sa mort.
 actor ProcessRunner {
     struct Output: Sendable {
         var status: Int32
@@ -49,11 +44,7 @@ actor ProcessRunner {
     private var process: Process?
     private var didTimeOut = false
 
-    /// Lance `executable`, attend sa fin, et rend son code de sortie et ses sorties.
-    ///
-    /// - Parameter arguments: passés tels quels, sans shell ni redécoupage.
-    /// - Parameter input: alimente l'entrée standard ; `nil` la branche sur `/dev/null`, pour
-    ///   qu'un programme qui la lirait ne reste pas bloqué.
+    /// Arguments passés tels quels, sans shell. Sans `input`, l'entrée standard est `/dev/null`.
     static func run(
         executable: String,
         arguments: [String],
@@ -91,9 +82,8 @@ actor ProcessRunner {
 
         var launchError: (any Error)?
         let status: Int32 = await withCheckedContinuation { continuation in
-            // Le gestionnaire est posé **avant** `run()` : une commande brève peut se terminer
-            // avant qu'on ait la main, et Foundation n'appelle pas un gestionnaire arrivé après
-            // la mort du processus — on attendrait alors indéfiniment.
+            // Posé avant `run()` : Foundation n'appelle pas un gestionnaire arrivé après la mort
+            // du processus, et une commande brève peut finir avant qu'on ait la main.
             process.terminationHandler = { finished in
                 continuation.resume(returning: finished.terminationStatus)
             }

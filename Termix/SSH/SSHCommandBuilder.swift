@@ -39,10 +39,7 @@ enum SSHCommandBuilder {
         }
     }
 
-    /// Durée pendant laquelle le maître de multiplexage survit à sa dernière session, en secondes.
-    ///
-    /// Assez pour qu'une reconnexion immédiate réutilise la connexion existante, assez peu pour
-    /// qu'une machine fermée ne garde pas un socket ouvert vers un serveur toute la journée.
+    /// Survie du maître après sa dernière session : assez pour couvrir une reconnexion immédiate.
     static let controlPersistSeconds = 60
 
     /// - Parameter host: fiche à joindre.
@@ -71,11 +68,8 @@ enum SSHCommandBuilder {
         if let jump = try jumpSpecification(for: host, resolve: resolve) {
             arguments += ["-J", jump]
         }
-        // Les options de la fiche passent **avant** celles du multiplexage, et ce n'est pas
-        // cosmétique : `ssh` retient la première valeur obtenue pour une option donnée. Un
-        // `ControlMaster=no` écrit dans la fiche l'emporte donc sur le nôtre, ce qui donne
-        // gratuitement l'interrupteur par hôte prévu comme premier repli si un serveur supporte
-        // mal le multiplexage.
+        // Avant les nôtres : `ssh` retient la première valeur obtenue, donc un `ControlMaster=no`
+        // dans la fiche désactive le multiplexage pour cet hôte.
         for option in host.extraOptions where !option.isEmpty {
             arguments += ["-o", option]
         }
@@ -105,11 +99,8 @@ enum SSHCommandBuilder {
 
     // MARK: - Canal de contrôle
 
-    /// Options de multiplexage, posées sur **toutes** les sessions.
-    ///
-    /// En opt-in, personne ne trouverait la case et le canal serait absent partout sans qu'on
-    /// sache pourquoi. Contrepartie assumée : une seule connexion TCP partagée par tous les panes
-    /// d'un même hôte, qui tombe donc d'un bloc.
+    /// Posées sur **toutes** les sessions : en opt-in, le canal serait absent partout sans qu'on
+    /// sache pourquoi.
     static func multiplexingOptions(controlPath: String) -> [String] {
         [
             "-o", "ControlMaster=auto",
@@ -118,12 +109,8 @@ enum SSHCommandBuilder {
         ]
     }
 
-    /// Prépare de quoi parler au canal de contrôle d'un hôte.
-    ///
-    /// La destination et le port doivent être **exactement** ceux de la session : `%C` est le
-    /// condensé de `%l%h%p%r`, donc le moindre écart désignerait un autre socket, c'est-à-dire
-    /// aucun. Le reste de la fiche — clé, rebond, options — n'entre pas dans ce condensé et n'a
-    /// rien à faire ici : le canal ne se connecte jamais lui-même.
+    /// Destination et port doivent être **exactement** ceux de la session : `%C` condense
+    /// `%l%h%p%r`. Le reste de la fiche n'y entre pas, et le canal ne se connecte jamais lui-même.
     static func controlEndpoint(
         for host: TermixHost,
         controlPath: String
@@ -132,15 +119,10 @@ enum SSHCommandBuilder {
 
         var options = [
             "-o", "ControlPath=\(controlPath)",
-            // Ne jamais devenir maître : le canal se greffe sur la session de l'utilisateur, il
-            // n'ouvre pas de connexion pour son propre compte.
             "-o", "ControlMaster=no",
-            // Aucune invite possible, ni mot de passe ni empreinte d'hôte à confirmer.
             "-o", "BatchMode=yes",
-            // La pièce maîtresse. Sans maître vivant, `ssh` retomberait sur une connexion neuve :
-            // 2FA rejouée ou clé FIDO qui clignote pour un simple clic dans l'app. Avec ce
-            // ProxyCommand, cette voie échoue immédiatement, sans réseau et sans authentification,
-            // et le canal peut répondre honnêtement « indisponible ».
+            // La pièce maîtresse : sans maître vivant, la connexion de secours de `ssh` échoue ici
+            // même, sans réseau ni authentification, au lieu de rejouer une 2FA.
             "-o", "ProxyCommand=/usr/bin/false",
         ]
         if let port = host.port {

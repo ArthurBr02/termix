@@ -16,6 +16,7 @@ struct SidebarView: View {
     @State private var editingHost: HostEditorTarget?
     @State private var deletionCandidate: TermixHost?
     @State private var channelReport: ChannelReport?
+    @State private var probingHost: TermixHost?
 
     var body: some View {
         List {
@@ -50,6 +51,9 @@ struct SidebarView: View {
             Text("La fiche est retirée de hosts.json. Les hôtes qui l'utilisaient comme rebond "
                  + "perdent ce rebond.")
         }
+        .sheet(item: $probingHost) { host in
+            SFTPProbeSheet(host: host)
+        }
         .alert(
             channelReport?.title ?? "",
             isPresented: .init(get: { channelReport != nil }, set: { if !$0 { channelReport = nil } }),
@@ -63,11 +67,8 @@ struct SidebarView: View {
 
     // MARK: - Canal de contrôle
 
-    /// Joue une commande anodine sur le canal de contrôle et rapporte ce qui s'est passé.
-    ///
-    /// C'est le seul moyen de constater de visu ce que le canal promet : la commande passe par la
-    /// connexion déjà ouverte, sans rien écrire dans le pane ni dans l'historique du shell distant,
-    /// et sans session ouverte elle échoue **sans** demander quoi que ce soit à l'utilisateur.
+    /// Sans ce point d'entrée, le canal serait invisible : la commande passe par la connexion déjà
+    /// ouverte, sans rien écrire dans le pane.
     private func testControlChannel(_ host: TermixHost) {
         guard let channel = hosts.controlChannel(for: host.id) else {
             channelReport = ChannelReport(
@@ -143,6 +144,7 @@ struct SidebarView: View {
                         Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
                         Divider()
                         Button("Tester le canal de contrôle") { testControlChannel(host) }
+                        Button("Diagnostic SFTP…") { probingHost = host }
                         Divider()
                         Button("Modifier…") { editingHost = HostEditorTarget(host: host) }
                         Button("Dupliquer") {
@@ -221,8 +223,7 @@ struct SidebarView: View {
     }
 }
 
-/// Résultat d'un test de canal de contrôle, présenté tel quel : la sortie brute de l'hôte ou le
-/// message d'erreur, sans reformulation qui masquerait ce qui s'est réellement passé.
+/// Sortie brute de l'hôte ou message d'erreur, sans reformulation.
 struct ChannelReport: Identifiable {
     let id = UUID()
     let host: String

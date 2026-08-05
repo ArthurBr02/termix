@@ -2,30 +2,18 @@ import Foundation
 
 /// Emplacement du socket de multiplexage `ssh`, et sa mise en place.
 ///
-/// Deux contraintes dures se rencontrent ici.
-///
-/// **Sécurité** — quiconque atteint ce socket ouvre une session sur l'hôte *sans authentification* :
-/// pas de clé, pas de 2FA, rien. Le dossier est donc en `0700`, sans exception, et c'est vérifié à
-/// chaque usage plutôt qu'à la seule création — un dossier créé correctement hier peut avoir été
-/// ouvert depuis, et le repli vit dans `/tmp`, que tout le monde peut écrire.
-///
-/// **Longueur** — un socket Unix doit tenir dans `sockaddr_un.sun_path`, 104 octets sur macOS, fin
-/// de chaîne comprise. `%C` en consomme à lui seul plusieurs dizaines. Un chemin sous
-/// `~/Library/Application Support/Termix/` ne tiendrait pas pour tout le monde ; d'où `~/.termix/cm`
-/// et son repli `/tmp/.termix-<uid>/cm` pour les noms d'utilisateur longs.
-///
-/// La partie calcul de chemin est pure et testable ; seule `prepared` touche le disque.
+/// Quiconque atteint ce socket ouvre une session sur l'hôte *sans authentification* : d'où le `0700`
+/// vérifié à chaque usage, et pas seulement à la création. Un socket Unix doit par ailleurs tenir
+/// dans `sockaddr_un.sun_path`, 104 octets sur macOS — ce qui exclut `~/Library/Application
+/// Support/` et impose un repli quand même `~/.termix/cm` ne suffit plus.
 enum ControlSocket {
-    /// Marge sous les 104 octets de `sun_path`, pour ne pas jouer avec le dernier octet.
     static let maximumPathLength = 100
 
-    /// `%C` est le condensé de `%l%h%p%r`, rendu en hexadécimal : 40 caractères avec le SHA-1
-    /// qu'utilise OpenSSH aujourd'hui. On en réserve 64, pour qu'un passage à un condensé plus long
-    /// ne fasse pas dépasser `sun_path` en silence chez l'utilisateur plutôt qu'ici.
+    /// `%C` fait 40 caractères (SHA-1 hexadécimal) ; on en réserve 64 pour ne pas dépendre du
+    /// condensé qu'OpenSSH choisira demain.
     static let tokenLength = 64
 
-    /// Laissé littéral dans `ControlPath` : c'est `ssh` qui le développe, à l'identique pour la
-    /// session et pour le canal de contrôle. Termix n'a donc pas à recalculer ce condensé.
+    /// Laissé littéral : `ssh` le développe à l'identique pour la session et pour le canal.
     static let token = "%C"
 
     enum SocketError: Error, Equatable, CustomStringConvertible {
@@ -48,10 +36,8 @@ enum ControlSocket {
         }
     }
 
-    /// Un emplacement possible : une racine qui existe déjà, et les dossiers que Termix y crée.
-    ///
-    /// La distinction compte pour la sécurité : les composants créés par Termix sont ceux dont il
-    /// doit garantir les droits. On ne va pas vérifier ni corriger `/tmp` ou le dossier personnel.
+    /// Une racine qui existe déjà, et les dossiers que Termix y crée — donc ceux dont il a la
+    /// charge des droits. On ne vérifie ni ne corrige `/tmp` ou le dossier personnel.
     struct Candidate: Equatable, Sendable {
         var root: String
         var components: [String]
@@ -90,12 +76,8 @@ enum ControlSocket {
         return chosen
     }
 
-    /// Crée le dossier s'il le faut, s'assure qu'il est bien à nous et fermé, et rend le
-    /// `ControlPath` à passer à `ssh`.
-    ///
-    /// Idempotent, et volontairement bon marché : deux `stat` et rien de plus dans le cas courant,
-    /// ce qui permet de le rejouer à chaque ouverture de session au lieu de faire confiance à un
-    /// état mémorisé au lancement.
+    /// Crée le dossier au besoin, vérifie qu'il est bien à nous, et rend le `ControlPath`.
+    /// Idempotent et bon marché : deux `stat` dans le cas courant, donc rejouable à chaque session.
     static func prepared(
         home: String = FileManager.default.homeDirectoryForCurrentUser.path,
         uid: uid_t = getuid()
@@ -114,8 +96,7 @@ enum ControlSocket {
     private static func secure(_ path: String, uid: uid_t) throws(SocketError) {
         let manager = FileManager.default
 
-        // `attributesOfItem` ne suit pas les liens symboliques : un lien posé là par un tiers se
-        // voit comme un lien, pas comme le dossier qu'il désigne.
+        // `attributesOfItem` ne suit pas les liens symboliques : un lien posé là se voit.
         guard let attributes = try? manager.attributesOfItem(atPath: path) else {
             do {
                 try manager.createDirectory(
@@ -136,8 +117,7 @@ enum ControlSocket {
             throw .foreignOwner(path)
         }
 
-        // Le dossier est bien le nôtre mais s'est ouvert : on le referme au lieu d'abandonner —
-        // refuser laisserait l'utilisateur sans multiplexage sans qu'il puisse rien y faire.
+        // Le dossier est à nous mais s'est ouvert : on referme plutôt que d'abandonner.
         let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value ?? 0
         if mode & 0o077 != 0 {
             AppLogger.ssh.notice("droits du dossier de sockets resserrés en 0700")
