@@ -147,6 +147,7 @@ struct SidebarView: View {
                         Button("Ouvrir dans un nouveau pane") { state.openHostInNewPane(host.id) }
                         Divider()
                         Button("Explorer les fichiers…") { openWindow(id: FileBrowserWindow.identifier, value: host.id) }
+                        Button("Tâches planifiées…") { openWindow(id: SchedulerWindow.identifier, value: host.id) }
                         Divider()
                         Button("Tester le canal de contrôle") { testControlChannel(host) }
                         Divider()

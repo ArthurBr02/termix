@@ -200,6 +200,43 @@ struct CronExpressionTests {
         #expect(next.map { text($0, in: paris) } == ["2028-02-29 12:00", "2032-02-29 12:00"])
     }
 
+    // MARK: - Phrase en français
+
+    @Test("L'expression se dit en français")
+    func humanDescription() throws {
+        #expect(try CronExpression.parse("* * * * *").humanDescription ==
+                "Toutes les minutes, tous les jours.")
+        #expect(try CronExpression.parse("*/5 * * * *").humanDescription ==
+                "Toutes les 5 minutes, tous les jours.")
+        #expect(try CronExpression.parse("15 3 * * *").humanDescription ==
+                "À 03 h 15, tous les jours.")
+        #expect(try CronExpression.parse("0 */6 * * *").humanDescription ==
+                "Toutes les 6 heures, tous les jours.")
+        #expect(try CronExpression.parse("30 9 * * MON").humanDescription ==
+                "À 09 h 30, le lundi.")
+        #expect(try CronExpression.parse("0 0 1 * *").humanDescription ==
+                "À 00 h 00, le 1er du mois.")
+        #expect(try CronExpression.parse("0 4 * 1,7 *").humanDescription ==
+                "À 04 h 00, tous les jours, en janvier et juillet.")
+        #expect(try CronExpression.parse("0 8,20 * * *").humanDescription ==
+                "À 08 h 00 et 20 h 00, tous les jours.")
+    }
+
+    /// Le piège le plus fréquent des crontabs mérite d'être dit, pas seulement calculé.
+    @Test("Le OU entre jour du mois et jour de semaine est dit explicitement")
+    func humanDescriptionSaysOr() throws {
+        let sentence = try CronExpression.parse("0 0 1 * MON").humanDescription
+        #expect(sentence.contains("ou"))
+        #expect(sentence.contains("1er du mois"))
+        #expect(sentence.contains("lundi"))
+    }
+
+    @Test("@reboot se dit sans prétendre à une heure")
+    func humanDescriptionReboot() throws {
+        #expect(try CronExpression.parse("@reboot").humanDescription ==
+                "À chaque démarrage de la machine.")
+    }
+
     // MARK: - Changements d'heure
 
     @Test("Passage à l'heure d'été : l'heure qui n'existe pas ne produit pas de doublon")

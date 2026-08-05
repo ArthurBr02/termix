@@ -121,6 +121,12 @@ final class HostStore {
         return ControlChannel(endpoint: endpoint)
     }
 
+    /// Service de tâches planifiées, sur le même canal de contrôle que le reste.
+    func cronService(for id: UUID) -> CronService? {
+        guard let channel = controlChannel(for: id) else { return nil }
+        return CronService(channel: channel)
+    }
+
     /// Service SFTP vers un hôte, greffé sur la session du terminal.
     func sftpService(for id: UUID) -> SFTPService? {
         guard let host = self[id], let path = controlPath() else { return nil }

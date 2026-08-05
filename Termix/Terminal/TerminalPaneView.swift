@@ -6,6 +6,8 @@ struct TerminalPaneView: View {
     let state: AppState
     let hosts: HostStore
 
+    @Environment(\.openWindow) private var openWindow
+
     private var session: TerminalSession? { state.sessions[cell.id] }
     private var isFocused: Bool { state.focusedCell == cell.id }
     private var isReconnecting: Bool { state.reconnecting.contains(cell.id) }
@@ -117,6 +119,26 @@ struct TerminalPaneView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .help("Pane zoomé — Cmd+Entrée pour revenir à la grille")
+            }
+
+            // La cible vient de `PaneKind`, jamais du contenu du pane : un `ssh` tapé à la main
+            // dans un pane local reste local. Éditer la crontab d'une machine en croyant éditer
+            // celle d'une autre est le pire scénario de cette fonctionnalité.
+            if let hostID = session?.kind.target?.hostID {
+                paneButton(
+                    "clock",
+                    help: "Tâches planifiées de \(hosts[hostID]?.name ?? "cet hôte")"
+                ) {
+                    openWindow(id: SchedulerWindow.identifier, value: hostID)
+                }
+            } else if session != nil {
+                paneButton(
+                    "clock",
+                    help: "Les tâches planifiées ne s'ouvrent que sur un pane connecté à un hôte "
+                        + "de Termix",
+                    tint: Color.secondary.opacity(0.4)
+                ) {}
+                .disabled(true)
             }
 
             if session != nil {

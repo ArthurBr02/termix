@@ -270,6 +270,99 @@ struct CronExpression: Equatable, Sendable {
         return number
     }
 
+    // MARK: - Description
+
+    private static let weekdayNames = [
+        "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
+    ]
+    private static let monthNames = [
+        "janvier", "février", "mars", "avril", "mai", "juin",
+        "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+    ]
+
+    /// L'expression dite en français.
+    ///
+    /// Une expression cron se relit mal et se relit *de travers* : la phrase est là pour qu'on
+    /// s'aperçoive d'une erreur avant de l'enregistrer, pas pour décorer.
+    var humanDescription: String {
+        if isRebootOnly { return "À chaque démarrage de la machine." }
+        let sentence = [timePhrase, dayPhrase, monthPhrase]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+        return sentence.prefix(1).uppercased() + sentence.dropFirst() + "."
+    }
+
+    private var timePhrase: String? {
+        let minutes = minute.values.sorted()
+        let hours = hour.values.sorted()
+
+        if !hour.isRestricted {
+            if !minute.isRestricted { return "toutes les minutes" }
+            if let step = uniformStep(of: minutes, over: 0...59) {
+                return "toutes les \(step) minutes"
+            }
+            return "aux minutes \(list(minutes.map(String.init)))"
+        }
+
+        if let step = uniformStep(of: hours, over: 0...23), minutes == [0] {
+            return "toutes les \(step) heures"
+        }
+        if minutes.count == 1, let single = minutes.first {
+            let times = hours.map { String(format: "%02d h %02d", $0, single) }
+            return "à \(list(times))"
+        }
+        if hours.count == 1, let single = hours.first {
+            return "à \(single) h, aux minutes \(list(minutes.map(String.init)))"
+        }
+        return "aux heures \(list(hours.map(String.init))) et aux minutes \(list(minutes.map(String.init)))"
+    }
+
+    private var dayPhrase: String? {
+        let days = dayOfMonth.values.sorted().map { $0 == 1 ? "1er" : String($0) }
+        let weekdays = dayOfWeek.values.sorted().compactMap { value -> String? in
+            Self.weekdayNames.indices.contains(value) ? Self.weekdayNames[value] : nil
+        }
+
+        switch (dayOfMonth.isRestricted, dayOfWeek.isRestricted) {
+        case (false, false):
+            return "tous les jours"
+        case (true, false):
+            return "le \(list(days)) du mois"
+        case (false, true):
+            return "le \(list(weekdays))"
+        case (true, true):
+            // Le OU de cron, dit tel quel : c'est le piège le plus fréquent des crontabs.
+            return "le \(list(days)) du mois **ou** le \(list(weekdays))"
+        }
+    }
+
+    private var monthPhrase: String? {
+        guard month.isRestricted else { return nil }
+        let months = month.values.sorted().compactMap { value -> String? in
+            let index = value - 1
+            return Self.monthNames.indices.contains(index) ? Self.monthNames[index] : nil
+        }
+        return "en \(list(months))"
+    }
+
+    /// Pas régulier d'une suite couvrant tout l'intervalle, `nil` sinon.
+    private func uniformStep(of values: [Int], over range: ClosedRange<Int>) -> Int? {
+        guard values.count > 1, values.first == range.lowerBound else { return nil }
+        let step = values[1] - values[0]
+        guard step > 1 else { return nil }
+        let expected = Array(stride(from: range.lowerBound, through: range.upperBound, by: step))
+        return values == expected ? step : nil
+    }
+
+    private func list(_ items: [String]) -> String {
+        switch items.count {
+        case 0: ""
+        case 1: items[0]
+        case 2: "\(items[0]) et \(items[1])"
+        default: items.dropLast().joined(separator: ", ") + " et " + (items.last ?? "")
+        }
+    }
+
     // MARK: - Prochaines exécutions
 
     /// Nombre de jours explorés avant d'abandonner. Un `0 0 30 2 *` — 30 février — n'arrivera

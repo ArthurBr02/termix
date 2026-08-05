@@ -9,6 +9,7 @@ struct TermixApp: App {
     @State private var workspaces = WorkspaceStore()
     @State private var snippets = SnippetStore()
     @State private var preferences = PreferencesStore()
+    @State private var cronHistory = CronHistoryStore()
 
     var body: some Scene {
         // `WindowGroup(for:)` plutôt qu'un groupe simple : c'est ce qui permet d'ouvrir un
@@ -36,6 +37,19 @@ struct TermixApp: App {
                 FileBrowserView(host: host, service: service)
             } else {
                 ContentUnavailableView("Hôte introuvable", systemImage: "server.rack")
+            }
+        }
+
+        // Une fenêtre par hôte : trois panes vers la même machine partagent le même état
+        // d'édition, et le terminal reste utilisable à côté.
+        WindowGroup(id: SchedulerWindow.identifier, for: UUID.self) { $hostID in
+            if let hostID, let host = hosts[hostID], let service = hosts.cronService(for: hostID) {
+                SchedulerView(model: SchedulerModel(
+                    host: host, service: service, history: cronHistory
+                ))
+                .task { await cronHistory.load() }
+            } else {
+                ContentUnavailableView("Hôte introuvable", systemImage: "clock.badge.questionmark")
             }
         }
 

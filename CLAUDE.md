@@ -55,13 +55,16 @@ Termix/
   SFTP/        SFTPWire, SFTPTransport, SFTPService, FileBrowserView, TransferQueue,
                RemoteEditSession
   Snippets/    Snippet, SnippetTemplate, SnippetStore
+  Cron/        CronExpression, CrontabDocument, CronService, CronHistoryStore,
+               SchedulerModel, SchedulerView, EntryEditor
   UI/          RootView, SidebarView, CommandPalette, HostEditor, SnippetEditor, Preferences
   Support/     JSONStore, PreferencesStore, ProcessRunner, FuzzyMatch, AppLogger
 Tests/
 ```
 
 `GridEngine`, `SSHCommandBuilder`, `OSC7Parser`, `SFTPWire`, `DangerGuard`, `TypedLine`,
-`SnippetTemplate` et `FuzzyMatch` sont des **types purs, sans import SwiftUI ni AppKit**. C'est ce
+`SnippetTemplate`, `FuzzyMatch`, `CronExpression` et `CrontabDocument` sont des **types purs, sans
+import SwiftUI ni AppKit**. C'est ce
 qui les rend testables unitairement — ne pas y faire fuiter d'UI.
 
 ## Règles non négociables
