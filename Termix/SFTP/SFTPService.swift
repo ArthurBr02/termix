@@ -348,8 +348,11 @@ actor SFTPService {
         var chain = try jumpChain()
         chain.append(host)
         var route: [SSHClientSettings] = []
+        var attempted: [String] = []
         for hop in chain {
-            route.append(try await settings(for: hop))
+            let credential = try await credential(for: hop)
+            attempted.append("\(hop.name) : \(credential.description)")
+            route.append(try settings(for: hop, credential: credential, keys: await hostKeys(for: hop)))
         }
 
         let (lifetime, keepAlive) = AsyncStream<Never>.makeStream()
@@ -385,7 +388,7 @@ actor SFTPService {
         case let .failure(failure):
             keepAlive.finish()
             owner = nil
-            throw .connection(failure.reason)
+            throw .connection("\(failure.reason) — essayé avec \(attempted.joined(separator: ", "))")
         }
     }
 
@@ -412,15 +415,8 @@ actor SFTPService {
         return chain
     }
 
-    private func settings(for hop: TermixHost) async throws(ServiceError) -> SSHClientSettings {
-        if hop.extraOptions.contains(where: {
-            $0.lowercased().hasPrefix("proxycommand")
-        }) {
-            throw .proxyCommandUnsupported
-        }
-
+    private func hostKeys(for hop: TermixHost) async throws(ServiceError) -> [NIOSSHPublicKey] {
         let port = hop.port ?? 22
-        let credential = try await credential(for: hop)
         let keys: [String]
         do {
             keys = try await KnownHosts.keys(host: hop.hostName, port: port)
@@ -435,53 +431,59 @@ actor SFTPService {
         guard !trusted.isEmpty else {
             throw .unknownHost(KnownHosts.lookupName(host: hop.hostName, port: port))
         }
+        return trusted
+    }
 
-        return SSHClientSettings(
+    private func settings(
+        for hop: TermixHost,
+        credential: Credential,
+        keys: [NIOSSHPublicKey]
+    ) throws(ServiceError) -> SSHClientSettings {
+        SSHClientSettings(
             host: hop.hostName,
-            port: port,
+            port: hop.port ?? 22,
             authenticationMethod: { credential.method() },
-            hostKeyValidator: .trustedKeys(Set(trusted))
+            hostKeyValidator: .trustedKeys(Set(keys))
         )
     }
 
     /// Ingrédients d'authentification, tous `Sendable` : `SSHAuthenticationMethod` ne l'est pas, et
-    /// `SSHClientSettings` veut une fermeture `@Sendable`. La clé est donc relue au moment de la
+    /// `SSHClientSettings` veut une fermeture `@Sendable`. La clé est relue au moment de la
     /// connexion, à partir d'un texte déjà validé ici.
-    private enum Credential: Sendable {
-        case ed25519(user: String, key: String, passphrase: String?)
-        case rsa(user: String, key: String, passphrase: String?)
+    private struct Credential: Sendable {
+        enum Kind: Sendable {
+            case ed25519
+            case rsa
+        }
+
+        var kind: Kind
+        var user: String
+        var keyPath: String
+        var keyText: String
+        var passphrase: String?
 
         func method() -> SSHAuthenticationMethod {
             let decryptionKey = passphrase.map { Data($0.utf8) }
-            switch self {
-            case let .ed25519(user, key, _):
-                if let privateKey = try? Curve25519.Signing.PrivateKey(
-                    sshEd25519: key, decryptionKey: decryptionKey
+            switch kind {
+            case .ed25519:
+                if let key = try? Curve25519.Signing.PrivateKey(
+                    sshEd25519: keyText, decryptionKey: decryptionKey
                 ) {
-                    return .ed25519(username: user, privateKey: privateKey)
+                    return .ed25519(username: user, privateKey: key)
                 }
-            case let .rsa(user, key, _):
-                if let privateKey = try? Insecure.RSA.PrivateKey(
-                    sshRsa: key, decryptionKey: decryptionKey
+            case .rsa:
+                if let key = try? Insecure.RSA.PrivateKey(
+                    sshRsa: keyText, decryptionKey: decryptionKey
                 ) {
-                    return .rsa(username: user, privateKey: privateKey)
+                    return .rsa(username: user, privateKey: key)
                 }
             }
             // Inatteignable : le même texte vient d'être relu avec succès par `credential(for:)`.
-            // Le repli échoue côté serveur plutôt que de tenter autre chose dans le dos.
             return .passwordBased(username: user, password: "")
         }
 
-        private var user: String {
-            switch self {
-            case let .ed25519(user, _, _), let .rsa(user, _, _): user
-            }
-        }
-
-        private var passphrase: String? {
-            switch self {
-            case let .ed25519(_, _, passphrase), let .rsa(_, _, passphrase): passphrase
-            }
+        var description: String {
+            "\((keyPath as NSString).abbreviatingWithTildeInPath) pour l'utilisateur « \(user) »"
         }
     }
 
@@ -500,13 +502,15 @@ actor SFTPService {
 
         let user = hop.user ?? NSUserName()
         guard description.isEncrypted else {
-            return try Self.credential(type: description, user: user, key: text, passphrase: nil)
+            return try Self.credential(
+                type: description, user: user, path: path, key: text, passphrase: nil
+            )
         }
 
         let account = Keychain.passphraseAccount(forKeyAt: path)
         if let stored = try? Keychain.secret(for: account), !stored.isEmpty,
            let credential = try? Self.credential(
-               type: description, user: user, key: text, passphrase: stored
+               type: description, user: user, path: path, key: text, passphrase: stored
            ) {
             return credential
         }
@@ -516,12 +520,15 @@ actor SFTPService {
         guard let askPassphrase, let entered = await askPassphrase(path) else {
             throw .passphraseRequired(keyPath: path)
         }
-        return try Self.credential(type: description, user: user, key: text, passphrase: entered)
+        return try Self.credential(
+            type: description, user: user, path: path, key: text, passphrase: entered
+        )
     }
 
     private static func credential(
         type description: PrivateKeyFile.Description,
         user: String,
+        path: String,
         key: String,
         passphrase: String?
     ) throws(ServiceError) -> Credential {
@@ -530,10 +537,14 @@ actor SFTPService {
             switch description.type {
             case .ed25519:
                 _ = try Curve25519.Signing.PrivateKey(sshEd25519: key, decryptionKey: decryptionKey)
-                return .ed25519(user: user, key: key, passphrase: passphrase)
+                return Credential(
+                    kind: .ed25519, user: user, keyPath: path, keyText: key, passphrase: passphrase
+                )
             case .rsa:
                 _ = try Insecure.RSA.PrivateKey(sshRsa: key, decryptionKey: decryptionKey)
-                return .rsa(user: user, key: key, passphrase: passphrase)
+                return Credential(
+                    kind: .rsa, user: user, keyPath: path, keyText: key, passphrase: passphrase
+                )
             case .ecdsaP256, .ecdsaP384, .ecdsaP521:
                 throw ServiceError.unreadableKey(
                     "Citadel ne sait charger que l'Ed25519 et le RSA, pas "
@@ -553,6 +564,20 @@ actor SFTPService {
 
     private nonisolated func readable(_ error: any Error) -> String {
         if let status = error as? SFTPError { return String(describing: status) }
+        if error is AuthenticationFailed { return Self.authenticationAdvice }
+        if let client = error as? SSHClientError {
+            switch client {
+            case .allAuthenticationOptionsFailed: return Self.authenticationAdvice
+            case .channelCreationFailed: return "le serveur a refusé d'ouvrir un canal"
+            default: return "méthode d'authentification non prise en charge"
+            }
+        }
         return error.localizedDescription
     }
+
+    /// « SSHClientError error 4 » n'apprend rien à personne : ce qui manque, c'est quoi corriger.
+    private static let authenticationAdvice =
+        "clé refusée par le serveur. Renseignez la bonne clé dans la fiche de l'hôte — le SFTP lit "
+        + "les clés sur disque et ne sait pas se servir de l'agent SSH, contrairement au terminal"
+
 }
