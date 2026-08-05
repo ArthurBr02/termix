@@ -24,6 +24,10 @@ struct FileBrowserView: View {
                 localPane
                 remotePane
             }
+            if let details = inspected {
+                Divider()
+                FileInspector(details: details)
+            }
             if !model.editSessions.isEmpty {
                 Divider()
                 EditSessionList(model: model)
@@ -95,6 +99,38 @@ struct FileBrowserView: View {
         }
     }
 
+    /// Ce que l'inspecteur décrit : l'élément sélectionné seul, distant de préférence.
+    ///
+    /// À plusieurs, il n'y a rien d'utile à afficher qu'on ne sache déjà par le résumé du pied de
+    /// volet — mieux vaut rendre la place au listing.
+    private var inspected: FileInspector.Details? {
+        if model.remoteSelection.count == 1, let entry = model.selectedRemoteEntries.first {
+            return FileInspector.Details(
+                name: entry.name,
+                path: entry.path,
+                location: model.host.name,
+                isDirectory: entry.isDirectory,
+                isSymlink: entry.isSymlink,
+                size: entry.size,
+                modified: entry.modified,
+                permissions: entry.permissions
+            )
+        }
+        if model.localSelection.count == 1, let entry = model.selectedLocalEntries.first {
+            return FileInspector.Details(
+                name: entry.name,
+                path: entry.path,
+                location: "Ce Mac",
+                isDirectory: entry.isDirectory,
+                isSymlink: false,
+                size: entry.size,
+                modified: entry.modified,
+                permissions: nil
+            )
+        }
+        return nil
+    }
+
     // MARK: - Volet local
 
     private var localPane: some View {
@@ -105,7 +141,7 @@ struct FileBrowserView: View {
                 path: model.localPath,
                 up: { model.localParent() }
             )
-            List(model.localEntries) { entry in
+            List(model.localEntries, selection: $model.localSelection) { entry in
                 FileRow(
                     name: entry.name,
                     isDirectory: entry.isDirectory,
@@ -113,19 +149,45 @@ struct FileBrowserView: View {
                     modified: entry.modified
                 )
                 .contentShape(.rect)
-                .onTapGesture(count: 2) {
+                .tag(entry.id)
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
                     if entry.isDirectory { model.localPath = entry.path }
-                }
+                })
                 .contextMenu {
-                    Button("Envoyer vers \(model.host.name)") { model.upload(entry) }
+                    Button(sendLabel) { send(including: entry.id) }
                     Button("Afficher dans le Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: entry.path)])
                     }
                 }
             }
             .listStyle(.inset)
+
+            Divider()
+            paneFooter(
+                selection: model.selectedLocalEntries.map { ($0.name, $0.size, $0.isDirectory) },
+                action: sendLabel,
+                symbol: "arrow.right",
+                isEnabled: !model.localSelection.isEmpty
+            ) {
+                model.uploadSelection()
+            }
         }
         .frame(minWidth: 320)
+    }
+
+    private var sendLabel: String { "Envoyer vers \(model.host.name)" }
+
+    /// Le menu contextuel agit sur la sélection quand la ligne cliquée en fait partie, sur elle
+    /// seule sinon — c'est ce que fait le Finder, et ce à quoi on s'attend après avoir sélectionné
+    /// dix fichiers.
+    private func send(including id: String) {
+        if !model.localSelection.contains(id) { model.localSelection = [id] }
+        model.uploadSelection()
+    }
+
+    private func receive(including id: String) {
+        if !model.remoteSelection.contains(id) { model.remoteSelection = [id] }
+        model.downloadSelection()
     }
 
     // MARK: - Volet distant
@@ -154,7 +216,7 @@ struct FileBrowserView: View {
             }
 
             ZStack {
-                List(model.remoteEntries) { entry in
+                List(model.remoteEntries, selection: $model.remoteSelection) { entry in
                     FileRow(
                         name: entry.name,
                         isDirectory: entry.isDirectory,
@@ -164,11 +226,18 @@ struct FileBrowserView: View {
                         permissions: entry.permissions
                     )
                     .contentShape(.rect)
-                    .onTapGesture(count: 2) { Task { await model.openRemote(entry) } }
+                    .tag(entry.id)
+                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                        Task { await model.openRemote(entry) }
+                    })
                     .contextMenu {
                         Button("Modifier localement") { model.edit(entry) }
-                        Button("Télécharger ici") { model.download(entry) }
+                        Button("Télécharger ici") { receive(including: entry.id) }
                         Divider()
+                        Button("Copier le chemin") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(entry.path, forType: .string)
+                        }
                         Button("Renommer…") {
                             newName = entry.name
                             renaming = entry
@@ -182,6 +251,16 @@ struct FileBrowserView: View {
                     ProgressView().controlSize(.small)
                 }
             }
+
+            Divider()
+            paneFooter(
+                selection: model.selectedRemoteEntries.map { ($0.name, $0.size, $0.isDirectory) },
+                action: "Télécharger ici",
+                symbol: "arrow.left",
+                isEnabled: !model.remoteSelection.isEmpty
+            ) {
+                model.downloadSelection()
+            }
         }
         .frame(minWidth: 320)
         // Dépôt depuis le Finder : c'est le chemin le plus direct pour envoyer un fichier, et il
@@ -190,6 +269,55 @@ struct FileBrowserView: View {
             model.upload(paths: urls.map(\.path))
             return true
         }
+    }
+}
+
+extension FileBrowserView {
+    /// Pied de volet : ce qui est sélectionné, et le bouton qui le copie de l'autre côté.
+    ///
+    /// Le résumé est là pour qu'on sache ce qu'on s'apprête à transférer sans recompter à l'œil —
+    /// et sur un hôte de production, savoir avant de cliquer est le minimum.
+    @ViewBuilder
+    func paneFooter(
+        selection: [(name: String, size: UInt64, isDirectory: Bool)],
+        action: String,
+        symbol: String,
+        isEnabled: Bool,
+        perform: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(summary(of: selection))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button {
+                perform()
+            } label: {
+                Label(action, systemImage: symbol)
+            }
+            .controlSize(.small)
+            .disabled(!isEnabled)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+    }
+
+    private func summary(of selection: [(name: String, size: UInt64, isDirectory: Bool)]) -> String {
+        guard let first = selection.first else { return "Rien de sélectionné" }
+        if selection.count == 1 {
+            return first.isDirectory
+                ? "\(first.name) — dossier"
+                : "\(first.name) — \(first.size.formatted(.byteCount(style: .file)))"
+        }
+        let bytes = selection.filter { !$0.isDirectory }.reduce(UInt64(0)) { $0 + $1.size }
+        let folders = selection.filter(\.isDirectory).count
+        let files = selection.count - folders
+        var parts: [String] = []
+        if files > 0 { parts.append("\(files) fichier(s) · \(bytes.formatted(.byteCount(style: .file)))") }
+        if folders > 0 { parts.append("\(folders) dossier(s)") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -238,6 +366,91 @@ extension PaneHeader where Actions == EmptyView {
         self.init(symbol: symbol, title: title, path: path, isProduction: isProduction, up: up) {
             EmptyView()
         }
+    }
+}
+
+/// Les informations d'un élément sélectionné, en clair.
+struct FileInspector: View {
+    struct Details: Equatable {
+        var name: String
+        var path: String
+        var location: String
+        var isDirectory: Bool
+        var isSymlink: Bool
+        var size: UInt64
+        var modified: Date?
+        var permissions: UInt32?
+    }
+
+    let details: Details
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: symbol)
+                .font(.system(size: 22))
+                .foregroundStyle(details.isDirectory ? Color.blue : Color.secondary)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(details.name)
+                    .font(.callout.weight(.medium))
+                    .textSelection(.enabled)
+                Text(details.path)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 3) {
+                field("Emplacement", details.location)
+                field("Type", kind)
+                // La taille exacte compte autant que l'arrondi : « 1,2 Mo » ne dit pas si un
+                // transfert s'est terminé, « 1 234 567 octets » si.
+                if !details.isDirectory {
+                    field("Taille", "\(details.size.formatted(.byteCount(style: .file))) "
+                          + "(\(details.size.formatted()) octets)")
+                }
+                if let modified = details.modified {
+                    field("Modifié", modified.formatted(date: .abbreviated, time: .standard))
+                }
+                if let permissions = details.permissions {
+                    field("Droits", "\(Self.rwx(permissions)) · "
+                          + String(format: "%04o", permissions & 0o7777))
+                }
+            }
+        }
+        .padding(10)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(label).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled)
+        }
+        .font(.caption)
+    }
+
+    private var symbol: String {
+        if details.isSymlink { return "arrow.turn.up.right" }
+        return details.isDirectory ? "folder.fill" : "doc.text"
+    }
+
+    private var kind: String {
+        if details.isSymlink { return "lien symbolique" }
+        return details.isDirectory ? "dossier" : "fichier"
+    }
+
+    /// Les droits en `rwxr-xr-x`, la forme qu'on lit sans traduire mentalement l'octal.
+    static func rwx(_ mode: UInt32) -> String {
+        let bits = ["r", "w", "x"]
+        return (0..<9).map { index in
+            (mode & (1 << (8 - UInt32(index)))) != 0 ? bits[index % 3] : "-"
+        }
+        .joined()
     }
 }
 

@@ -14,9 +14,25 @@ final class FileBrowserModel {
     private(set) var lastError: String?
 
     var localPath: String {
-        didSet { reloadLocal() }
+        didSet {
+            localSelection.removeAll()
+            reloadLocal()
+        }
     }
     private(set) var localEntries: [LocalEntry] = []
+
+    /// Ce qui est sélectionné de part et d'autre. Les identifiants sont les chemins, donc une
+    /// sélection ne survit pas à un changement de dossier — ce qui est le comportement voulu.
+    var localSelection: Set<String> = []
+    var remoteSelection: Set<String> = []
+
+    var selectedLocalEntries: [LocalEntry] {
+        localEntries.filter { localSelection.contains($0.id) }
+    }
+
+    var selectedRemoteEntries: [SFTPService.Entry] {
+        remoteEntries.filter { remoteSelection.contains($0.id) }
+    }
 
     var showsHiddenFiles = false {
         didSet {
@@ -78,6 +94,7 @@ final class FileBrowserModel {
 
     func navigateRemote(to path: String) async {
         let previous = remotePath
+        remoteSelection.removeAll()
         remotePath = path
         await reloadRemote()
         // Un lien symbolique vers un fichier, ou un dossier sans droit de lecture : on revient
@@ -226,12 +243,28 @@ final class FileBrowserModel {
     func download(_ entry: SFTPService.Entry) {
         let destination = "\(localPath)/\(entry.name)"
         let service = service
+        let isDirectory = entry.isDirectory
         transfers.enqueue(
             direction: .download, name: entry.name, destination: destination
         ) { report in
-            try await service.download(from: entry.path, to: destination, progress: report)
+            if isDirectory {
+                try await service.downloadDirectory(
+                    from: entry.path, to: destination, progress: report
+                )
+            } else {
+                try await service.download(from: entry.path, to: destination, progress: report)
+            }
         }
         watchForRefresh()
+    }
+
+    /// Copie ce qui est sélectionné vers l'autre volet, dans le dossier affiché.
+    func uploadSelection() {
+        for entry in selectedLocalEntries { upload(entry) }
+    }
+
+    func downloadSelection() {
+        for entry in selectedRemoteEntries { download(entry) }
     }
 
     /// Rafraîchit les deux volets quand la file se vide, plutôt qu'à chaque fichier.

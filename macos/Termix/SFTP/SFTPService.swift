@@ -229,6 +229,47 @@ actor SFTPService {
         progress(1)
     }
 
+    /// Reçoit un dossier avec son contenu.
+    ///
+    /// L'arborescence distante est parcourue en largeur plutôt qu'en profondeur récursive : on
+    /// connaît ainsi le nombre de fichiers avant de commencer, donc la progression veut dire
+    /// quelque chose. Un dossier illisible est sauté, pas fatal — c'est fréquent sous un compte
+    /// non privilégié, et abandonner tout le transfert pour ça serait absurde.
+    func downloadDirectory(
+        from remotePath: String,
+        to localPath: String,
+        progress: @Sendable @escaping (Double) -> Void
+    ) async throws(ServiceError) {
+        var directories = [(remote: remotePath, local: localPath)]
+        var files: [(remote: String, local: String)] = []
+
+        while let current = directories.popLast() {
+            if Task.isCancelled { throw .operation("réception annulée") }
+            try? FileManager.default.createDirectory(
+                atPath: current.local, withIntermediateDirectories: true
+            )
+            guard let entries = try? await listDirectory(current.remote) else { continue }
+            for entry in entries {
+                let target = "\(current.local)/\(entry.name)"
+                if entry.isDirectory {
+                    directories.append((entry.path, target))
+                } else if !entry.isSymlink {
+                    files.append((entry.path, target))
+                }
+            }
+        }
+
+        for (index, file) in files.enumerated() {
+            if Task.isCancelled { throw .operation("réception annulée") }
+            let done = Double(index) / Double(max(files.count, 1))
+            let step = 1 / Double(max(files.count, 1))
+            try await download(from: file.remote, to: file.local) { fraction in
+                progress(done + fraction * step)
+            }
+        }
+        progress(1)
+    }
+
     /// Chemins relatifs d'une arborescence locale, dossiers compris, parents avant enfants.
     private nonisolated static func walk(_ root: String) -> [String] {
         guard let enumerator = FileManager.default.enumerator(
