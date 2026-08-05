@@ -20,3 +20,8 @@ Packages/
 
 ## Sorties de notarisation
 dist/
+
+## CMake / Linux
+linux/build/
+compile_commands.json
+.cache/
