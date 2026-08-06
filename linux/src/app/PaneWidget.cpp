@@ -18,9 +18,10 @@ QPushButton* headerButton(const QString& text, const QString& tooltip) {
     auto* button = new QPushButton(text);
     button->setToolTip(tooltip);
     button->setFlat(true);
-    button->setFixedSize(20, 20);
+    button->setFixedSize(28, 28);
     QFont font = button->font();
-    font.setPointSize(9);
+    font.setPointSize(15);
+    font.setBold(true);
     button->setFont(font);
     return button;
 }
@@ -34,21 +35,21 @@ PaneWidget::PaneWidget(GridController* controller, Uuid cellID, QWidget* parent)
     outer->setSpacing(0);
 
     header_ = new QWidget(this);
-    header_->setFixedHeight(24);
+    header_->setFixedHeight(34);
     header_->installEventFilter(this);
     auto* headerLayout = new QHBoxLayout(header_);
-    headerLayout->setContentsMargins(8, 0, 4, 0);
-    headerLayout->setSpacing(4);
+    headerLayout->setContentsMargins(10, 0, 6, 0);
+    headerLayout->setSpacing(6);
 
     titleLabel_ = new QLabel(header_);
     QFont titleFont = titleLabel_->font();
-    titleFont.setPointSize(10);
+    titleFont.setPointSize(12);
     titleLabel_->setFont(titleFont);
     headerLayout->addWidget(titleLabel_, 1);
 
     stateLabel_ = new QLabel(header_);
     QFont stateFont = stateLabel_->font();
-    stateFont.setPointSize(9);
+    stateFont.setPointSize(11);
     stateLabel_->setFont(stateFont);
     headerLayout->addWidget(stateLabel_);
 
