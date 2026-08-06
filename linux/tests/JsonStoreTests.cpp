@@ -211,10 +211,11 @@ TEST_CASE("Une date en nombre, écrite par le schéma 1, reste lisible", "[JsonS
     fs::remove_all(directory);
 }
 
-TEST_CASE("Un workspace de schéma 1 se relit et se réenregistre en schéma 2", "[JsonStore]") {
+TEST_CASE("Un workspace de schéma 1 se relit et se réenregistre en schéma courante", "[JsonStore]") {
     // Équivalent réduit : côté C++, Workspace n'est pas encore porté (il vient avec
-    // WorkspaceStore, en L2). Ce test couvre la même mécanique de migration avec HostsDocument,
-    // dont le schéma a subi exactement le même changement.
+    // WorkspaceStore, en L2). Ce test couvre la même mécanique de migration par reconstruction avec
+    // HostsDocument — peu importe que son schéma ait depuis avancé pour d'autres raisons
+    // (`category`, v3) : c'est le mécanisme qui est sous test, pas le numéro.
     const auto directory = temporaryDirectory();
     write(
         R"({
@@ -245,7 +246,10 @@ TEST_CASE("Un workspace de schéma 1 se relit et se réenregistre en schéma 2",
     REQUIRE(store.save(migrated).ok());
 
     const auto text = readFile(directory / "hosts.json");
-    REQUIRE(text.find(R"("schemaVersion": 2)") != std::string::npos);
+    REQUIRE(
+        text.find(R"("schemaVersion": )" + std::to_string(HostsDocument::currentSchemaVersion)) !=
+        std::string::npos
+    );
     REQUIRE(text.find(R"("lastConnected": "2023-11-14T22:13:20Z")") != std::string::npos);
 
     fs::remove_all(directory);
@@ -263,6 +267,101 @@ TEST_CASE("Une date ISO-8601 illisible remonte une erreur présentable", "[JsonS
     const JsonStore store(directory);
     const auto result = store.load<HostsDocument>();
     REQUIRE_FALSE(result.ok());
+
+    fs::remove_all(directory);
+}
+
+TEST_CASE("Le format de hosts.json version 2 reste lisible, sans catégorie", "[JsonStore]") {
+    const auto directory = temporaryDirectory();
+    write(
+        R"({
+          "hosts" : [
+            {
+              "extraOptions" : [],
+              "hostName" : "px1.example",
+              "id" : "77777777-7777-7777-7777-777777777777",
+              "isProduction" : true,
+              "lastConnected" : "2023-11-14T22:13:20Z",
+              "name" : "PX1",
+              "user" : "root"
+            }
+          ],
+          "schemaVersion" : 2
+        })",
+        "hosts.json", directory
+    );
+
+    const JsonStore store(directory);
+    const auto document = store.load<HostsDocument>();
+    REQUIRE(document.ok());
+    REQUIRE(document.value().has_value());
+    const auto& host = document.value()->hosts.front();
+    REQUIRE_FALSE(host.category.has_value());
+    REQUIRE(host.isProduction);
+    REQUIRE(host.lastConnected == "2023-11-14T22:13:20Z");
+
+    fs::remove_all(directory);
+}
+
+TEST_CASE("Un hosts.json de schéma 2 se relit et se réenregistre en schéma 3", "[JsonStore]") {
+    const auto directory = temporaryDirectory();
+    write(
+        R"({
+          "hosts" : [
+            {
+              "extraOptions" : [],
+              "hostName" : "px1.example",
+              "id" : "77777777-7777-7777-7777-777777777777",
+              "isProduction" : false,
+              "name" : "PX1"
+            }
+          ],
+          "schemaVersion" : 2
+        })",
+        "hosts.json", directory
+    );
+
+    const JsonStore store(directory);
+    const auto loaded = store.load<HostsDocument>();
+    REQUIRE(loaded.ok());
+
+    HostsDocument migrated;
+    migrated.hosts = loaded.value()->hosts;
+    REQUIRE(store.save(migrated).ok());
+
+    const auto text = readFile(directory / "hosts.json");
+    REQUIRE(text.find(R"("schemaVersion": 3)") != std::string::npos);
+    // Un champ absent reste absent : `null` ne se lit pas de la même façon des deux côtés.
+    REQUIRE(text.find("category") == std::string::npos);
+
+    fs::remove_all(directory);
+}
+
+TEST_CASE("La catégorie d'un hôte fait l'aller-retour", "[JsonStore][TermixHost]") {
+    const auto directory = temporaryDirectory();
+    const JsonStore store(directory);
+
+    TermixHost px1;
+    px1.name = "PX1";
+    px1.hostName = "px1.example";
+    px1.category = "Acme";
+
+    TermixHost nas;
+    nas.name = "NAS";
+    nas.hostName = "nas.local";
+
+    HostsDocument document;
+    document.hosts = {px1, nas};
+    REQUIRE(store.save(document).ok());
+
+    const auto text = readFile(directory / "hosts.json");
+    REQUIRE(text.find(R"("category": "Acme")") != std::string::npos);
+
+    const auto reloaded = store.load<HostsDocument>();
+    REQUIRE(reloaded.ok());
+    std::vector<std::optional<std::string>> categories;
+    for (const auto& host : reloaded.value()->hosts) categories.push_back(host.category);
+    REQUIRE(categories == std::vector<std::optional<std::string>>{"Acme", std::nullopt});
 
     fs::remove_all(directory);
 }

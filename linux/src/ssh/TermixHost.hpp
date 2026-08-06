@@ -37,6 +37,8 @@ struct TermixHost {
     std::optional<std::string> symbolName;
     std::optional<std::string> lastConnected;  // ISO-8601, cf. la règle du CLAUDE.md racine.
     std::optional<std::string> note;
+    /// Groupe d'appartenance, libre. Aucune catégorie n'existe en dehors des hôtes qui la portent.
+    std::optional<std::string> category;
 
     friend bool operator==(const TermixHost&, const TermixHost&) = default;
 
@@ -49,8 +51,8 @@ void from_json(const nlohmann::json& json, TermixHost& host);
 /// Document `hosts.json`.
 struct HostsDocument {
     static constexpr const char* filename = "hosts.json";
-    /// 2 : `lastConnected` est en ISO-8601 plutôt qu'en nombre — voir le journal de progression.
-    static constexpr int currentSchemaVersion = 2;
+    /// 3 : `category` facultative. 2 : `lastConnected` en ISO-8601 plutôt qu'en nombre.
+    static constexpr int currentSchemaVersion = 3;
 
     int schemaVersion = currentSchemaVersion;
     std::vector<TermixHost> hosts;

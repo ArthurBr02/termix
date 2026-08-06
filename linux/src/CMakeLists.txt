@@ -8,21 +8,29 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 # Types purs et persistance. Aucune dépendance d'interface — voir la règle 6 du CLAUDE.md racine.
 add_library(termix_core
+    app/Workspace.cpp
     cron/CronExpression.cpp
+    cron/CronHistoryStore.cpp
+    cron/CrontabDocument.cpp
     grid/GridEngine.cpp
     grid/GridGeometry.cpp
     grid/GridLayout.cpp
     sftp/SFTPWire.cpp
+    snippets/Snippet.cpp
     snippets/SnippetTemplate.cpp
     ssh/ControlChannel.cpp
     ssh/SSHCommandBuilder.cpp
     ssh/ShellIntegration.cpp
     ssh/TermixHost.cpp
+    support/Base64.cpp
+    support/ConfigArchive.cpp
     support/FuzzyMatch.cpp
     support/Iso8601.cpp
     support/JsonStore.cpp
     support/Paths.cpp
+    support/PreferencesStore.cpp
     support/Result.cpp
+    support/Sha256.cpp
     support/Uuid.cpp
     terminal/DangerGuard.cpp
     terminal/Osc7Parser.cpp

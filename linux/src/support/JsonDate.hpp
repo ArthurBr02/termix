@@ -31,4 +31,10 @@ inline std::optional<std::string> readOptionalDate(const nlohmann::json& json, c
     throw std::invalid_argument(std::string("champ date de type inattendu pour « ") + key + " »");
 }
 
+/// Comme `readOptionalDate`, pour un champ date obligatoire.
+inline std::string readDate(const nlohmann::json& json, const char* key) {
+    if (auto value = readOptionalDate(json, key)) return *value;
+    throw std::invalid_argument(std::string("champ date manquant : « ") + key + " »");
+}
+
 }  // namespace termix

@@ -1,6 +1,7 @@
 #include "ssh/TermixHost.hpp"
 
 #include "support/JsonDate.hpp"
+#include "support/JsonOptional.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -13,24 +14,6 @@ std::string TermixHost::subtitle() const {
     if (port && *port != 22) result += " · port " + std::to_string(*port);
     return result;
 }
-
-namespace {
-
-/// Comme `encodeIfPresent` / `decodeIfPresent` côté Swift : une clé absente pour un champ
-/// optionnel vide, jamais une valeur `null` — c'est ainsi que macOS écrit ses propres fichiers, et
-/// ce que ses tests figés attendent en lecture.
-template <typename T>
-void setIfPresent(nlohmann::json& json, const char* key, const std::optional<T>& value) {
-    if (value) json[key] = *value;
-}
-
-template <typename T>
-std::optional<T> getIfPresent(const nlohmann::json& json, const char* key) {
-    if (!json.contains(key) || json.at(key).is_null()) return std::nullopt;
-    return json.at(key).get<T>();
-}
-
-}  // namespace
 
 void to_json(nlohmann::json& json, const TermixHost& host) {
     json = nlohmann::json{
@@ -47,6 +30,7 @@ void to_json(nlohmann::json& json, const TermixHost& host) {
     setIfPresent(json, "symbolName", host.symbolName);
     setIfPresent(json, "lastConnected", host.lastConnected);
     setIfPresent(json, "note", host.note);
+    setIfPresent(json, "category", host.category);
 }
 
 void from_json(const nlohmann::json& json, TermixHost& host) {
@@ -62,6 +46,7 @@ void from_json(const nlohmann::json& json, TermixHost& host) {
     host.symbolName = getIfPresent<std::string>(json, "symbolName");
     host.lastConnected = readOptionalDate(json, "lastConnected");
     host.note = getIfPresent<std::string>(json, "note");
+    host.category = getIfPresent<std::string>(json, "category");
 }
 
 void to_json(nlohmann::json& json, const HostsDocument& document) {

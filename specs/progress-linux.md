@@ -1,0 +1,480 @@
+# Termix Linux — Avancement
+
+Suivi d'exécution de `PLAN_LINUX.md`. À mettre à jour en fin de chaque tâche, pas en fin de jalon.
+
+**Légende** : `[ ]` à faire · `[~]` en cours · `[x]` fait et vérifié · `[!]` bloqué (raison en note)
+
+**État au 2026-08-05** — Étapes 0 et 0 bis terminées, **L0 bien avancé**. Le dépôt est réorganisé en
+`macos/` + `linux/` avec `specs/` partagé, les formats JSON sont neutres (dates en ISO-8601), le
+socle CMake/Catch2/CI tourne. Portés avec leurs tests : `Result`, `Osc7Parser`, `TypedLine`, `Uuid`,
+`DangerGuard`, `SnippetTemplate`, `FuzzyMatch`, `ShellIntegration`, `TermixHost`,
+`SSHCommandBuilder` + `ControlEndpoint`, `GridLayout`/`GridEngine`/`GridGeometry`, `Iso8601`,
+`Paths`, `JsonStore`, `SFTPWire`, `CronExpression` — **239 tests au vert**, y compris les tests de
+citation shell qui repassent par un vrai `/bin/sh`, le test de propriété à 40×25 opérations
+aléatoires sur la grille, et les changements d'heure (Europe/Paris, printemps et automne).
+
+**Mis à jour le 2026-08-06** — macOS a livré son J6 (catégories d'hôtes, export/import de
+configuration). Deux conséquences directes, inscrites en L0 : **une dette de schéma à solder en
+priorité** — `hosts.json` est passé en version 3 côté macOS et le C++ est resté en 2, donc un
+dossier venu d'un Mac est aujourd'hui refusé — et un type pur de plus à porter, `ConfigArchive`.
+Un jalon **L6 — Échange de configuration** a été ajouté. Reste en L0 : `CrontabDocument`, la dette
+de schéma, `ConfigArchive`.
+
+**L0 terminé le 2026-08-06.** Dette de schéma soldée (`category` + schéma 3), `CrontabDocument`
+porté (25 cas, jumeaux de `CrontabDocumentTests.swift`), `ConfigArchive` porté (14 cas). Ce dernier
+a tiré dans son sillage des types que le plan plaçait plus tard : `Workspace`/`PaneSpec`/
+`PaneContent` (prévus en L2 avec `WorkspaceStore`), le document `PreferencesDocument` (prévu en L5
+avec `PreferencesStore`) et `CronHistoryEntry`/`CronHistoryDocument` (prévus en L5 avec
+`CronHistoryStore`) — `ConfigArchive` référence les six documents dans leur forme réelle, pas des
+bouchons, sous peine de rejouer plus tard exactement le travail de format déjà fait ici. `Workspace`
+a reçu sa suite jumelle complète (`WorkspaceTests`, 6 cas, y compris le format figé de schéma 1) ;
+`PreferencesDocument` et `CronHistoryEntry` restent sans suite dédiée pour l'instant — ce sont de
+simples structures de données, sans logique propre à éprouver avant l'arrivée de leur magasin.
+**287 tests au vert.**
+
+---
+
+## Étape 0 — Réorganisation du dépôt
+
+- [x] `Termix/`, `TermixTests/`, `Termix.xcodeproj/`, `Config/`, `scripts/` déplacés dans `macos/`
+      (commit `25200b4`, 88 fichiers, **0 insertion 0 suppression** — déplacement pur).
+      Vérifié : `xcodebuild -scheme Termix -destination 'platform=macOS' build` réussit depuis
+      `macos/`. Aucun chemin absolu dans `project.pbxproj`, et les scripts calculent leur racine
+      depuis leur propre emplacement.
+- [x] `CLAUDE.md` racine réduit au commun ; `macos/CLAUDE.md` et `linux/CLAUDE.md` créés
+- [x] `specs/PLAN_LINUX.md` et `specs/progress-linux.md`
+- [x] README : section par plateforme. Deux corrections au passage, le README étant resté au niveau
+      de J2 : Citadel n'est plus une dépendance, et la règle sur les secrets devient « Termix n'en
+      manipule aucun ».
+- [x] `.gitignore` : `linux/build/`, `compile_commands.json`
+
+**Sortie attendue** : le dépôt accueille les deux plateformes, la version macOS compile inchangée. ✅
+
+## Étape 0 bis — Migration ISO-8601 côté macOS
+
+- [x] `JSONStore.makeEncoder()` / `makeDecoder()` : écriture en ISO-8601, décodage tolérant
+      (chaîne ISO-8601 **ou** `Double` sur l'époque de référence d'Apple)
+- [x] `currentSchemaVersion` porté à 2 pour `hosts.json`, `workspaces.json`, `cron-history.json`
+- [x] Tests : écriture ISO-8601, relecture d'une date numérique de schéma 1, migration d'un
+      workspace en schéma 2, refus d'une date illisible, format figé de `cron-history.json` en
+      versions 1 et 2
+
+**Sortie attendue** : les JSON de macOS sont relisibles par n'importe quelle implémentation. ✅
+**Vérifié** : `xcodebuild test` → 279 tests, 21 suites, tout passe.
+
+> Précision de la seconde : `.iso8601` n'écrit pas les fractions. Les trois champs concernés
+> (`lastConnected`, `lastOpened`, `savedAt`) servent à trier et à afficher — la seconde suffit, et
+> le fichier reste lisible. Si un champ date exigeait un jour mieux, il faudrait une stratégie
+> `.withFractionalSeconds` **des deux côtés**.
+
+## L0 — Socle et types purs
+
+- [x] `CMakeLists.txt`, `CMakePresets.json`, Catch2 v3.15.3 et nlohmann/json 3.11.3 par
+      `FetchContent` (archives épinglées par leur SHA-256)
+- [x] CI GitHub Actions : job Ubuntu (configure, build, ctest), cache des dépendances
+- [x] `support/Result` — `Result<T, E>` et sa spécialisation `Result<void, E>` (6 tests)
+- [x] `Osc7Parser` et ses 20 cas
+- [x] `TypedLine` et ses 12 cas
+- [x] `support/Uuid` — **prérequis découvert** : `DangerRule`, `GridCell`, `TermixHost`,
+      `Workspace` et `Snippet` en portent tous un. Sérialisé en majuscules (forme de
+      `UUID.uuidString`), lu insensible à la casse (forme de `UUID(uuidString:)`).
+- [x] `DangerGuard` et ses règles livrées, tests inclus (voir le `(?i)` dans le journal)
+- [x] `SnippetTemplate` et ses tests
+- [x] `FuzzyMatch` et ses tests (aucune suite Swift dédiée ; ceux de
+      `SnippetTemplateTests.swift`, qui héberge aussi `FuzzyMatchTests`, portés à l'identique)
+- [x] `ssh/ShellIntegration` — pas dans la liste des 11 mais requis par `SSHCommandBuilder`
+      (le `cd` de reprise). Les chaînes générées (`snippet`, `installCommand`) ont été vérifiées
+      octet pour octet contre la sortie réelle de Swift avant transcription (dump temporaire en
+      base64 depuis un test Swift, supprimé ensuite).
+- [x] `ssh/TermixHost` — struct + `to_json`/`from_json` (clé omise si absente, comme
+      `encodeIfPresent` côté Swift ; `lastConnected` en `string` ISO-8601, pas de type Date propre
+      encore construit)
+- [x] `ssh/SSHCommandBuilder` + `ssh/ControlChannel` (seulement `ControlEndpoint`, type pur ;
+      l'acteur qui ouvre le canal reste en L3) — tous les cas de `SSHCommandBuilderTests.swift`
+      (hors les deux qui passent par `JSONStore`, reportés à `support/JsonStore`)
+- [x] `support/Paths` (XDG, avec repli `getpwuid` si ni `XDG_CONFIG_HOME` ni `HOME`)
+- [x] `support/Iso8601` — format/parse ISO-8601 seconde entière + constante de l'époque de
+      référence d'Apple ; `support/JsonDate.hpp` en tire un lecteur de champ tolérant (chaîne ISO
+      **ou** nombre) partagé par tous les documents qui portent une date
+- [x] `support/JsonStore` — `load<T>()`/`save<T>()` génériques (sonde de schéma avant décodage
+      complet, écriture atomique par fichier temporaire + renommage), `LayoutsDocument` ajouté à
+      `GridLayout` pour servir de document de test. Les deux tests reportés de
+      `SSHCommandBuilderTests.swift` (aller-retour JSON, format `hosts.json` v1) sont maintenant
+      portés aussi.
+- [x] `GridLayout` (types + erreurs), `GridEngine` (validate/split/close/resize/canonicalized),
+      `GridGeometry` (dividers/neighbour) — tous les cas de `GridEngineTests.swift` et
+      `GridGeometryTests.swift`, propriété aléatoire comprise (même graine SplitMix64, 40×25)
+- [x] `SFTPWire` — trames, requêtes, décodage des six réponses, attributs (aller-retour et
+      attributs étendus sautés sans désynchroniser la lecture) ; tous les cas de
+      `SFTPWireTests.swift`. `Response` est un `std::variant` à six alternatives plutôt qu'un
+      enum à cas associés — `Result<Response::Any, WireError>` en tient lieu pour le `throws`.
+- [x] `CronExpression` — analyse, description en français, `next()` avec vrais changements
+      d'heure (Europe/Paris). Pas de `Calendar`/`TimeZone` : `TZ` basculé le temps du calcul
+      (`setenv`/`tzset`) puis `mktime`/`localtime_r`, qui lisent la même base IANA que Foundation
+      — aucune dépendance nouvelle. Tous les cas de `CronExpressionTests.swift`.
+- [x] `CrontabDocument` — analyse par plages d'octets, jamais reformaté ; dialectes `user`/`system`,
+      `%` échappé ou non, patch/suppression/ajout chirurgicaux, condensé SHA-256. Tous les cas de
+      `CrontabDocumentTests.swift` (25). SHA-256 écrit à la main (`support/Sha256`) plutôt que
+      d'ajouter une dépendance OpenSSL/libcrypto pour ce seul usage — voir le journal.
+- [x] **Dette de schéma soldée** : `TermixHost::category` (facultative) et
+      `HostsDocument::currentSchemaVersion = 3`. Tests jumeaux portés depuis `JSONStoreTests.swift` :
+      le format v2 figé reste lisible (`category` absente), un v2 relu se réenregistre en v3, la
+      catégorie fait l'aller-retour, et le champ absent reste **omis**, jamais `null`.
+- [x] `support/ConfigArchive` — six documents dans un JSON, chacun avec son propre `schemaVersion`,
+      sections facultatives, fusion par identifiant, résumé. Refus global (archive **et** sections)
+      sur schéma trop récent, avant toute écriture. Suite jumelle de `ConfigArchiveTests.swift`
+      (14 cas). Type pur au sens de la règle 6 : ni Qt, ni UI. `decoded(from:)` devient la fonction
+      libre `decodeConfigArchive` — un `Result<ConfigArchive, ArchiveError>` stocke un `ConfigArchive`
+      par valeur, ce que la méthode statique ne peut pas faire depuis l'intérieur de sa propre
+      définition (type incomplet). A tiré dans son sillage, en avance sur le plan :
+      `app/Workspace` (`PaneContent`/`PaneSpec`/`PaneAssignment`/`Workspace`/`WorkspacesDocument`,
+      avec sa suite jumelle `WorkspaceTests`, 6 cas, prévus en L2), `support/PreferencesStore`
+      (`PreferencesDocument` seul, prévu en L5) et `cron/CronHistoryStore`
+      (`CronHistoryEntry`/`CronHistoryDocument` seuls, base64 écrit à la main dans
+      `support/Base64`, prévus en L5). Les magasins eux-mêmes (`WorkspaceStore`, `PreferencesStore`,
+      `CronHistoryStore`) restent à leurs jalons d'origine — seuls les documents, types purs au sens
+      de la règle 6, sont arrivés tôt.
+- [ ] libvterm vendored dans `third_party/` *(repoussé en L1 : rien ne s'en sert avant)*
+- [ ] `Logger` et `ProcessRunner` *(repoussés en L1 : ils reposent sur Qt, que `termix_core`
+      n'a pas)*
+
+**Sortie attendue** : `ctest` vert, aucune fenêtre. ✅
+**Recette** : les deux suites couvrent les mêmes entrées pour chaque type pur. ✅
+**État** : **287 tests au vert** (`cmake --preset debug`, `cmake --build --preset debug`,
+`ctest --preset debug`), vérifiés sur macOS avec AppleClang 21 — `termix_core` étant sans Qt, il se
+compile là où on se trouve. Les tests de citation shell (`ShellIntegrationTests.cpp`) exécutent un
+vrai `/bin/sh` via `fork`/`exec` plutôt que de compter des apostrophes — même exigence que la suite
+Swift : seule la restitution par un shell réel prouve qu'une évasion n'a pas eu lieu. Restent
+`libvterm`, `Logger` et `ProcessRunner`, repoussés en L1 puisqu'ils dépendent de Qt.
+
+## L1 — Terminal
+
+- [ ] `Pty` : `forkpty`, `$SHELL`, `TIOCSWINSZ`, `QSocketNotifier`
+- [ ] `VTermBridge` : callbacks libvterm + `VTermStateFallbacks` pour les OSC arbitraires
+- [ ] `TerminalWidget` : rendu `QPainter` sur damage rects, cache de glyphes, palette xterm-256
+- [ ] `Scrollback` : historique, molette, barre de défilement, sélection, copie
+- [ ] Hook `onUserInput` retenant la frappe + `forward()` qui le court-circuite
+- [ ] `TerminalSession` : états, titre et répertoire annoncés
+
+**Recette** : `vim`, `htop`, `less`, `tmux`, resize, couleurs, souris, sélection ; puis 8 panes en
+sortie continue et mesure de la charge.
+
+## L2 — Grille, persistance, workspaces
+
+- [ ] `GridWidget`, `GridDivider`, focus clavier, zoom pane
+- [ ] `LayoutStore`, `WorkspaceStore`, panes orphelins
+- [ ] `SidebarWidget` : recherche, sections repliables, sélection franche
+- [ ] `SidebarWidget`, second niveau : groupes de catégories sous « Hôtes », repli persisté sous
+      `hosts:<nom>` dans `collapsedSidebarSections`, rendu **strictement plat** tant qu'aucun hôte
+      n'a de catégorie, tout déplié pendant une recherche
+- [ ] `LayoutThumbnail` dessinée
+- [ ] `QTabBar` par workspace, reprise du dernier workspace au lancement
+- [ ] Table des raccourcis `⌘X` → `Ctrl+Maj+X`, dressée et vérifiée sur l'app lancée
+
+**Recette** : grille 2×2 → fusion en colonne pleine hauteur → séparateurs → enregistrement →
+relance → vignette et restauration exactes.
+
+## L3 — Hôtes SSH et canal de contrôle
+
+- [ ] `HostStore` + éditeur de fiche
+- [ ] `ControlSocket` (`~/.termix/cm/`, `0700`, repli `/tmp`, limite `sun_path` 108)
+- [ ] `ControlChannel` : `probe`, `run`, `write`
+- [ ] `ProcessDirectory` par `/proc/<pid>/cwd`
+- [ ] Détection de sortie, backoff, `cd` vers le dernier cwd connu
+- [ ] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux
+- [ ] Intégration shell, marquage production
+- [ ] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
+      `clearCategory()`, saisie normalisée à l'entrée du magasin (une catégorie d'espaces n'existe
+      jamais)
+- [ ] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`), sous-menu du menu contextuel,
+      page « Catégories » des réglages (renommer, dissoudre — aucune fiche supprimée), et
+      groupement par catégorie des menus « Se connecter à… » et « Réassigner à… »
+
+**Recette** : socket en `0700`, `kill -9` du ssh → reconnexion ; suspension puis réveil →
+reconnexion immédiate. Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects, repli
+qui survit à un redémarrage, puis toutes les catégories vidées → la liste redevient plate.
+
+## L4 — SFTP, transferts, édition distante
+
+- [ ] `SftpTransport` sur `QProcess` (`ssh -s <hôte> sftp`), réassemblage du flux
+- [ ] `SftpService` : list, read/write, mkdir, realpath, rename, remove, chmod
+- [ ] `FileBrowserWidget` deux volets + `TransferQueue`
+- [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
+- [ ] `RemoteEditSession` : `QFileSystemWatcher`, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit à trois
+      issues
+
+**Recette** : celle de J3.
+
+## L5 — Fonctions de confort
+
+- [ ] Snippets, `SnippetStore`, éditeur
+- [ ] Palette de commandes
+- [ ] `InputBroadcaster` : bandeau, sortie sur Échap
+- [ ] `DangerGuard` branché + panneau de réglages
+- [ ] Confirmations production, toasts
+- [ ] Recherche dans le scrollback avec surlignage
+- [ ] Tâches planifiées : `CronService`, `SchedulerWidget`, `EntryEditor`, `CronHistoryStore`
+
+**Recette** : celles de J4 et J5.
+
+## L6 — Échange de configuration
+
+*Ajouté au plan le 2026-08-06, en écho au J6 macOS. `ConfigArchive` étant porté en L0, il ne reste
+ici que l'interface et les magasins.*
+
+- [ ] `snapshot()` / `adopt()` sur les six magasins
+- [ ] `ConfigTransfer` : charge les six magasins avant de photographier — `CronHistoryStore` n'est
+      lu que par la fenêtre du planificateur, un export sans elle partirait avec un historique vide
+- [ ] Menu Fichier : « Exporter la configuration… », « Importer une configuration… », `QFileDialog`
+- [ ] Page « Données » des réglages : mêmes actions, chemin de `$XDG_CONFIG_HOME/termix`, ouverture
+      dans le gestionnaire de fichiers
+- [ ] Dialogue de résumé : Fusionner / Remplacer, comptes par document, et en remplacement le nombre
+      de panes ouverts qui perdront leur fiche d'hôte. Rien ne s'écrit avant validation
+- [ ] Un hôte disparu rend son pane orphelin, **sans tuer la session** (mécanisme de L2)
+
+**Sortie attendue** : une configuration transportable d'une machine et d'une plateforme à l'autre en
+un fichier.
+**Recette** : exporter depuis macOS, importer sur Linux en Fusionner puis en Remplacer, réexporter,
+réimporter sur le Mac — tout identique dans les deux sens. Puis importer une archive dont le
+`schemaVersion` a été mis à 99 : message d'erreur présentable, fichiers du dossier inchangés.
+
+---
+
+## Journal des décisions
+
+### 2026-08-05 — Qt6 + libvterm plutôt qu'un widget terminal tout fait
+
+QTermWidget aurait fait gagner des semaines mais est en **GPL-2.0** : il contaminerait la licence.
+VTE est LGPL donc utilisable, mais impose sa boîte — intercepter les frappes avant le PTY et lire
+les OSC arbitraires y est bridé, or c'est exactement ce dont `InputBroadcaster`, `DangerGuard` et
+`OSC7Parser` ont besoin. libvterm (MIT) ne fait que l'automate VT et laisse le contrôle total ; le
+prix est d'écrire le rendu, le scrollback, la sélection et la recherche. Ce coût est placé en L1,
+tôt, pour que l'inconnue soit levée avant qu'on empile la grille et le SFTP par-dessus.
+
+### 2026-08-05 — Une seule boucle d'événements, celle de Qt
+
+Le code Swift emploie des `actor` et `async/await`, mais tout revient au `MainActor` : la
+concurrence y sert à ne pas bloquer l'UI, pas à paralléliser. `QProcess`, `QSocketNotifier` et les
+signaux/slots couvrent le même besoin sans second runtime ni thread worker, et suppriment une
+classe entière de bugs de durée de vie d'objet. Écarté : coroutines C++20 + Asio, qui auraient
+permis un portage plus littéral du code `async` mais imposaient de marier deux boucles d'événements.
+
+### 2026-08-05 — Dates en ISO-8601, des deux côtés
+
+`JSONStore` n'installait aucune `dateEncodingStrategy` : `Date` partait en `Double` depuis l'époque
+de référence d'Apple (2001). Reproduire ce décalage en C++ aurait marché, mais aurait gravé un
+détail Apple dans un format censé être neutre, à repayer à chaque nouveau champ date. La parité des
+formats étant l'objectif, on passe les deux implémentations en ISO-8601 avec un décodage tolérant à
+l'ancienne forme.
+
+### 2026-08-05 — Tout dans `$XDG_CONFIG_HOME/termix`
+
+XDG distingue config, data et cache ; on ne suit pas cette distinction. La parité des formats n'a
+d'intérêt que si le dossier se copie d'une machine à l'autre d'un seul bloc, comme le fait
+`Application Support/Termix` côté macOS. Un dossier, une sauvegarde.
+
+### 2026-08-05 — `termix_core` est sans Qt, et c'est délibéré
+
+Les types purs se compilent et s'éprouvent n'importe où, y compris sur le Mac qui porte l'autre
+implémentation : `brew install cmake ninja` a suffi pour jouer toute la suite L0 en local, sans Qt
+ni machine Linux. Conséquence de découpage : `Logger` (QLoggingCategory) et `ProcessRunner`
+(QProcess) ne peuvent pas être dans `termix_core` et glissent en L1, avec l'application. Le plan les
+annonçait en L0 — c'est le seul écart, et il va dans le bon sens.
+
+### 2026-08-05 — Le `(?i)` de `DangerGuard` devra être traité à la main
+
+`NSRegularExpression` accepte les drapeaux en ligne : deux motifs livrés commencent par `(?i)`
+(`diskutil-erase` et `sql-drop`). `std::regex` en grammaire ECMAScript ne les connaît pas — la
+casse ne s'y règle que par `std::regex::icase` à la construction. Comme les motifs sont **stockés
+tels quels dans `preferences.json`**, un fichier partagé entre les deux implémentations, il est
+exclu de les réécrire : c'est au portage C++ de reconnaître un préfixe `(?i)`, de le retirer et de
+poser `icase`. Les lookaheads, `\b`, `\s` et `\S`, eux, passent tels quels en ECMAScript.
+
+### 2026-08-05 — Champs optionnels : omis, jamais `null`
+
+Le `Codable` synthétisé par Swift utilise `encodeIfPresent`/`decodeIfPresent` pour toute propriété
+`Optional` : un champ `nil` est **absent** du JSON, pas écrit `null`. Confirmé sur les fixtures
+figées (`hosts.json` schéma 1 n'a ni `proxyJumpID`, ni `lastConnected`, ni `note` pour un hôte qui
+n'en a pas). `DangerRule` et `TermixHost` suivent la même règle côté C++ (`setIfPresent`/
+`getIfPresent` dans `TermixHost.cpp`) — sans ça, un fichier écrit par une implémentation serait
+truffé de `null` que l'autre n'attend pas, même si elle saurait les lire.
+
+### 2026-08-05 — Pas encore de type `Date` propre
+
+`TermixHost.lastConnected` est un `std::string` (ISO-8601), pas un type date structuré : construire
+un type `Date`/`Calendar` correct (fuseaux, calculs) n'a de sens qu'au moment de porter
+`CronExpression`, qui en a réellement besoin pour ses calculs d'horaires. Pour un champ qui ne sert
+qu'à trier et afficher, une chaîne suffit et round-trippe à l'identique. À revisiter quand
+`CronExpression` arrivera.
+
+### 2026-08-05 — `ShellIntegration` transcrit, vérifié octet pour octet
+
+Pas dans la liste des 11 types purs, mais `SSHCommandBuilder.arguments()` en dépend directement
+(`resumeCommand`) : sans lui, impossible de porter fidèlement le `cd` de reprise. Les chaînes
+générées (`snippet`, `installCommand`) contiennent des échappements shell délicats (`\033`, `%%%02X`,
+la conversion `\n` → `; ` de `installCommand`) qu'une simple relecture du source Swift risquait de
+mal transcrire. Vérifié en ajoutant un test temporaire côté Swift qui imprime ces chaînes encodées
+en base64, joué une fois via `xcodebuild test`, puis supprimé — les constantes C++ sont recopiées
+depuis cette sortie confirmée, pas depuis une nouvelle lecture du texte source.
+
+### 2026-08-05 — `ControlEndpoint` seul, `ControlChannel` (l'acteur) attend L3
+
+`ControlChannel.swift` contient deux choses : `ControlEndpoint` (une struct pure, construction de
+lignes de commande) et l'acteur `ControlChannel` qui ouvre réellement le canal (`probe`, `run`,
+`write`, sur `Process`/`DispatchIO`). Seule la struct pure entre dans L0 ; l'acteur, qui a besoin de
+`QProcess`, reste prévu pour L3 comme le plan le disait déjà. Le fichier `ssh/ControlChannel.hpp`
+existe donc déjà mais restera à compléter.
+
+### 2026-08-05 — `GridCloseOutcome` en `std::variant`, pas en struct à drapeau
+
+Swift l'exprime en `enum` à cas associés (`.removed(layout:absorbedBy:)` / `.vacated`) : le C++
+utilise `std::variant<Removed, Vacated>` plutôt qu'une struct avec un booléen et des champs
+optionnels — ça interdit par construction l'état incohérent « vacated mais avec une disposition »,
+qu'un flag+champs optionnels aurait laissé possible.
+
+### 2026-08-05 — `max(by:)` d'un ordre total, sans ambiguïté de premier/dernier
+
+`GridEngine.neighbour` en Swift utilise `candidates.max { ... }` avec un comparateur qui départage
+déjà les égalités de recouvrement par la position de départ. Deux candidats ne peuvent être
+réellement à égalité sur ce critère composé que s'ils occupent exactement la même tranche — ce qui
+n'arrive jamais entre deux cellules distinctes d'un pavage valide. La question « `max(by:)` rend-il
+le premier ou le dernier maximum ? » (la documentation Swift n'est pas limpide là-dessus) ne se pose
+donc pas en pratique : la boucle C++ qui reconstruit le même ordre total donne le même résultat quel
+que soit l'ordre d'itération.
+
+### Piège rencontré : durée de vie d'un `std::variant` temporaire
+
+Première version du test de propriété : `std::get_if<Removed>(&GridEngine::close(...))` dans la
+condition d'un `if`. Le temporaire renvoyé par `close()` ne survit pas au-delà du point-virgule de
+la condition — le pointeur obtenu pointerait dans le corps du `if` sur une mémoire déjà détruite.
+Corrigé avec la forme `if (auto outcome = close(...); auto* removed = std::get_if<...>(&outcome))`,
+qui donne à `outcome` la durée de vie du `if` tout entier. Aucun des tests précédents (qui nomment
+`outcome` sur sa propre ligne avant de le sonder) n'avait ce problème ; à surveiller si ce raccourci
+revient ailleurs dans le port.
+
+### 2026-08-05 — La migration de schéma vient de la reconstruction, pas de la réécriture
+
+Piège découvert en écrivant le test de migration : réenregistrer tel quel un document qu'on vient de
+décoder **ne migre rien**, ni côté Swift ni côté C++ — le décodeur restitue fidèlement le
+`schemaVersion` lu (1), et le réécrire produirait de nouveau un fichier en schéma 1. La migration
+vient d'ailleurs : `HostStore.persist()` (Swift) ne réenregistre jamais l'objet décodé, il
+reconstruit un `HostsDocument(hosts: hosts)` **neuf** à partir du tableau qu'il garde en mémoire —
+et c'est l'initialiseur par défaut (`schemaVersion = currentSchemaVersion`) de ce nouvel objet qui
+porte la migration. Le test C++ imitait d'abord l'erreur (réenregistrer le document chargé tel
+quel) ; corrigé pour reconstruire un document neuf à partir du contenu, comme le fait réellement
+`HostStore`.
+
+### 2026-08-05 — `support/JsonDate.hpp` : un lecteur de date tolérant, partagé
+
+`TermixHost.lastConnected` est un `std::string` (ISO-8601), pas un type `Date`. Lire un ancien
+fichier de schéma 1 où ce champ est un nombre (l'époque de référence d'Apple) aurait fait échouer
+une lecture `std::string` nue. `readOptionalDate()` (dans `support/JsonDate.hpp`, réutilisable par
+`Workspace` et `CronHistoryEntry` quand ils seront portés) accepte les deux formes et rend toujours
+la forme ISO-8601 normalisée — la migration a donc lieu au moment de la lecture, pas de l'écriture.
+
+### 2026-08-05 — TZ + mktime plutôt qu'une bibliothèque de fuseaux
+
+CronExpression::next() a besoin d'un vrai calcul calendaire avec changements d'heure
+(Europe/Paris). std::chrono::zoned_time (C++20) exigerait une base de données de fuseaux que
+GCC 12/13 et les libc++ visées n'embarquent pas encore de façon fiable. Solution retenue : basculer
+temporairement la variable d'environnement TZ du processus (setenv + tzset), puis utiliser
+mktime/localtime_r, qui lisent alors la même base IANA (/usr/share/zoneinfo) que Foundation sur
+Darwin. Aucune dépendance nouvelle, comportement identique sur les cas testés (printemps, automne,
+29 février, date impossible).
+
+Trouvé en écrivant le test : `sentence[0] = toupper(...)` ne capitalise pas un "à" (deux octets
+UTF-8, 0xC3 0xA0) — toupper() ne voit que le premier octet. `capitalizeFirst()` traite ce cas
+précis (0xC3 0xA0 -> 0xC3 0x80) en plus de l'ASCII, seul accent qui apparaît en tête d'une phrase
+générée ici.
+
+### 2026-08-06 — `hosts.json` en version 3 côté macOS, le C++ reste en 2 pour l'instant
+
+Les catégories d'hôtes ajoutent un champ facultatif à la fiche. Deux façons de le faire passer : le
+laisser en schéma 2, puisque les deux décodeurs ignorent les clés qu'ils ne connaissent pas ; ou
+incrémenter.
+
+Laisser en 2 était la voie douce, et elle est piégée. Une version qui ignore `category` relit le
+fichier sans broncher, puis le réécrit **sans** le champ à la première modification : les catégories
+disparaissent sans un mot. C'est exactement le scénario que la règle du `schemaVersion` — « un
+schéma supérieur fait refuser la lecture, jamais réécrire par-dessus » — existe pour empêcher. Donc
+version 3.
+
+Reste que la parité de formats est rompue en attendant : `JsonStore::load` refuse un `hosts.json`
+écrit par macOS, et le premier test de « Vérification de la parité » échoue. L'écart est assumé
+parce qu'il ne coûte rien aujourd'hui — il n'existe ni `HostStore` C++ ni application Linux, donc
+rien ici ne lit un `hosts.json` réel. Il est inscrit en L0 avec le drapeau `[!]`, et **il doit être
+soldé avant le premier `HostStore` C++**, sous peine de faire perdre des données à quelqu'un qui
+copierait son dossier d'un Mac.
+
+### 2026-08-06 — L'archive de configuration porte un numéro de schéma par section
+
+Un seul numéro pour l'archive entière aurait obligé chaque implémentation à connaître la table
+« archive v1 ⇒ hosts v3, workspaces v2, snippets v1, … » pour savoir quoi faire de chaque section :
+une table à tenir à jour des deux côtés, et à faire diverger tôt ou tard. En laissant chaque section
+porter le `schemaVersion` de son propre document, l'implémentation Linux lit un numéro qu'elle sait
+déjà interpréter, avec le code qu'elle a déjà — `JsonStore` sonde exactement ce champ-là.
+
+Corollaire appliqué des deux côtés : un numéro trop récent, sur l'archive **ou** sur n'importe
+laquelle de ses sections, fait échouer l'import en entier, avant la moindre écriture. Un import
+partiellement appliqué serait pire qu'un import refusé : l'utilisateur ne saurait pas où il en est.
+
+### 2026-08-06 — Les catégories sont dérivées, ce qui évite un magasin de plus
+
+Aucune entité `HostCategory` : la liste des catégories se calcule à partir des fiches. Côté C++,
+c'est ce qui évite d'ajouter une collection à `HostStore`, un balayage d'orphelins à chaque
+suppression — on en fait déjà un pour `proxyJumpID` —, et un dialogue de création. Le prix à payer
+est un renommage qui touche N fiches, encapsulé dans `renameCategory()` et écrit en une seule fois.
+
+Un point à ne pas rater à la transcription : la normalisation se fait **à l'entrée du magasin**, pas
+seulement dans le mutateur dédié. Côté Swift, l'oublier dans `save()` laissait passer une catégorie
+faite d'espaces, qui apparaissait alors comme un groupe au nom vide dans la barre latérale — c'est un
+test de `HostStoreTests` qui l'a rattrapé.
+
+### 2026-08-06 — SHA-256 et base64 écrits à la main
+
+`CrontabDocument.sha256` et `CronHistoryEntry.content` ont chacun besoin d'un codec que la
+bibliothèque standard C++20 ne fournit pas. Ajouter OpenSSL/libcrypto pour ces deux usages aurait
+introduit une dépendance système (headers, `pkg-config`, une version par distribution) pour une
+poignée de lignes d'algorithme public et stable. Écrits à la main dans `support/Sha256` et
+`support/Base64`, vérifiés contre `shasum -a 256` et des vecteurs base64 avec et sans remplissage.
+Aucun des deux n'a de suite Swift jumelle à porter : ce sont des primitives, pas des types métier —
+la parité se vérifie par la valeur produite (le condensé `sha256sum`, le `content` en base64 des
+fixtures figées de `CronHistoryStoreTests.swift`), pas par un fichier de cas à cas.
+
+### 2026-08-06 — `ConfigArchive::decoded` devient une fonction libre
+
+Un premier jet gardait `decoded(from:)` comme méthode statique de `ConfigArchive`, à l'image du
+Swift. Ça ne compile pas : elle rend `Result<ConfigArchive, ArchiveError>`, et `Result<T, E>` stocke
+un `T` par valeur (`std::variant<Held, Failure<E>>` où `Held` contient un `T`) — instancier ce type
+exige que `ConfigArchive` soit complet, ce qu'il n'est pas encore à l'intérieur de sa propre
+définition. Contourné en sortant `decoded` de la classe : `decodeConfigArchive(text)`, fonction libre
+déclarée après la définition complète de `ConfigArchive`. Le même problème guettait
+`Documents::validate() -> ArchiveError?` ; réglé en amont en faisant passer la définition
+d'`ArchiveError` **avant** celle de `ConfigArchive` dans le fichier, puisque `std::optional<ArchiveError>`
+n'a besoin que d'`ArchiveError` complet, pas de `ConfigArchive`.
+
+### 2026-08-06 — `PaneContent` en classe à étiquette, pas en `std::variant`
+
+`GridCloseOutcome::Outcome` (L0, plus tôt) est un `std::variant` parce qu'il ne sert jamais qu'en
+retour de fonction, jamais sérialisé. `PaneContent`, lui, doit s'écrire `{"localShell": {}}` ou
+`{"ssh": {"hostID": "..."}}` — la forme que produit l'énumération `Codable` à cas associés de Swift.
+Sérialiser un `std::variant<LocalShell, Ssh>` en JSON marche, mais son `to_json`/`from_json` ne se
+trouve par ADL que dans l'espace de noms des alternatives, pas dans `termix` directement : lisible
+mais indirect. Une petite classe avec un `enum Kind` et un `optional<Uuid>` interne, deux fabriques
+statiques (`localShell()`, `ssh(hostID)`) et un constructeur par défaut (requis par
+`nlohmann::json::get<T>()`, qui construit `T` puis appelle `from_json`) reste dans `termix`
+directement et se lit à l'appel comme les cas Swift.
+
+### 2026-08-06 — `Workspace`, `PreferencesDocument`, `CronHistoryEntry` : le document arrive avant le magasin
+
+`ConfigArchive` référence les six documents dans leur **forme réelle** — c'est un fichier que macOS
+écrit déjà en production, la parité de formats (règle 1 de la racine) ne tolère pas un bouchon
+« section opaque » en attendant L2/L5. Les trois types manquants ont donc été portés maintenant,
+mais strictement le document (structs + `to_json`/`from_json`), jamais le magasin (`WorkspaceStore`,
+`PreferencesStore`, `CronHistoryStore` restent à leurs jalons — chargement, fusion des règles
+livrées, purge des versions, tout ce qui touche `JSONStore` en continu et un `@Observable`). Seul
+`Workspace` a reçu une suite de tests jumelle complète (`WorkspaceTests`, y compris le format figé de
+schéma 1) : `WorkspaceTests.swift` existe déjà côté macOS et teste le type pur, pas le magasin.
+`PreferencesDocument` et `CronHistoryEntry` n'ont pas d'équivalent — leurs suites Swift
+(`PreferencesStoreTests`, `CronHistoryStoreTests`) sont entièrement des tests de magasin, hors de
+portée avant L5.
