@@ -15,7 +15,7 @@ jobs:
       - name: Outils de compilation
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build
+          sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev
 
       # Catch2 et nlohmann/json sont récupérés par FetchContent : les garder d'un tour sur l'autre
       # évite de retélécharger et de recompiler Catch2 à chaque commit.
