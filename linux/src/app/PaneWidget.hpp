@@ -1,0 +1,56 @@
+#pragma once
+
+#include "app/GridController.hpp"
+#include "support/Uuid.hpp"
+
+#include <QWidget>
+
+class QLabel;
+class QVBoxLayout;
+
+namespace termix {
+
+class TerminalWidget;
+
+/// Un pane : son en-tête et son terminal, ou un lanceur si la cellule a été vidée.
+///
+/// Équivalent réduit de `TerminalPaneView` côté macOS. Ce que L3/L4/L5 ajouteront encore (bandeau
+/// de production, bordure de diffusion, dépôt de fichiers, bouton tâches planifiées) rejoindra ce
+/// widget à son jalon ; pour l'instant, un pane n'a que deux visages : un shell local qui tourne,
+/// ou un lanceur.
+class PaneWidget : public QWidget {
+    Q_OBJECT
+
+public:
+    PaneWidget(GridController* controller, Uuid cellID, QWidget* parent = nullptr);
+    ~PaneWidget() override;
+
+    [[nodiscard]] const Uuid& cellID() const { return cellID_; }
+
+    /// Reflète l'état courant (session, focus, zoom) — appelé par `GridWidget` après chaque
+    /// changement pertinent plutôt que sur un timer.
+    void refresh();
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void rebuildContent();
+    void updateHeader();
+
+    GridController* controller_;
+    Uuid cellID_;
+
+    QWidget* header_ = nullptr;
+    QLabel* titleLabel_ = nullptr;
+    QLabel* stateLabel_ = nullptr;
+
+    QWidget* contentContainer_ = nullptr;
+    QVBoxLayout* contentLayout_ = nullptr;
+    QWidget* launcher_ = nullptr;
+    TerminalWidget* terminalWidget_ = nullptr;  // emprunté à la session, jamais possédé ici
+    TerminalSession* displayedSession_ = nullptr;
+};
+
+}  // namespace termix

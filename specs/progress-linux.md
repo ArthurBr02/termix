@@ -197,18 +197,37 @@ restent reportés : rien ne s'en sert encore, comme noté au 2026-08-05.
 
 ## L2 — Grille, persistance, workspaces
 
-- [ ] `GridWidget`, `GridDivider`, focus clavier, zoom pane
-- [ ] `LayoutStore`, `WorkspaceStore`, panes orphelins
-- [ ] `SidebarWidget` : recherche, sections repliables, sélection franche
-- [ ] `SidebarWidget`, second niveau : groupes de catégories sous « Hôtes », repli persisté sous
-      `hosts:<nom>` dans `collapsedSidebarSections`, rendu **strictement plat** tant qu'aucun hôte
-      n'a de catégorie, tout déplié pendant une recherche
-- [ ] `LayoutThumbnail` dessinée
-- [ ] `QTabBar` par workspace, reprise du dernier workspace au lancement
-- [ ] Table des raccourcis `⌘X` → `Ctrl+Maj+X`, dressée et vérifiée sur l'app lancée
+- [x] `GridWidget`, `GridDividerWidget`, focus clavier, zoom pane — `PaneWidget` recyclé d'un
+      relayout à l'autre (Qt n'a pas l'identité de vue de SwiftUI `ForEach`) ; le glissement d'un
+      séparateur rejoue depuis la disposition au moment du clic, comme côté Swift.
+- [x] `LayoutStore`, `WorkspaceStore` — caches en mémoire adossés à `JsonStore`, mêmes signatures
+      que côté Swift. `SessionManager` porté au passage (associe une `TerminalSession` par cellule).
+- [x] `GridController` — équivalent réduit d'`AppState` : grille, sessions locales, focus, zoom,
+      capture/ouverture de workspace. Panes orphelins **structurellement** en place
+      (`std::unordered_map<Uuid, PaneSpec>`), mais toujours vides en pratique : sans `HostStore`
+      (L3), toute cellule SSH d'un workspace importé devient orpheline — ce qui est littéralement
+      vrai aujourd'hui, pas un bouchon.
+- [ ] `SidebarWidget` — **repoussé**. Le fichier Swift (728 lignes) est dominé par les hôtes
+      (recherche, catégories, menus « Se connecter à… ») qui n'existent pas avant L3 ; le construire
+      maintenant obligerait à le refaire en grande partie. Un point d'entrée minimal existe déjà
+      (menu Fichier → « Ouvrir une disposition/un workspace… », liste avec vignettes) pour que la
+      recette L2 reste vérifiable sans lui.
+- [x] `LayoutThumbnail` dessinée — utilisée dans les deux dialogues d'ouverture.
+- [x] `QTabBar` par workspace, reprise du dernier workspace au lancement (`WorkspaceStore::mostRecent`).
+      Chaque onglet garde son propre `GridController` vivant hors écran (`QStackedWidget`), comme un
+      onglet de navigateur — pas de fenêtres séparées comme sur macOS (`PLAN_LINUX.md` retient
+      `QTabBar` précisément pour ça.
+- [x] Table des raccourcis `⌘X` → `Ctrl+Maj+X` — dressée, avec une résolution documentée au journal
+      pour les paires qui ne se distinguaient que par ⇧ (voir plus bas). Vérifiée par clic direct sur
+      l'app lancée ; les raccourcis clavier eux-mêmes restent à revérifier en dehors d'un script
+      AppleScript (voir le journal).
 
-**Recette** : grille 2×2 → fusion en colonne pleine hauteur → séparateurs → enregistrement →
-relance → vignette et restauration exactes.
+**Recette** : partielle. Vérifié : scission verticale par clic, deux sessions locales indépendantes
+qui démarrent chacune leur shell, focus et bordure d'accent corrects, onglets qui gardent des
+grilles indépendantes. **Pas encore vérifié** : fusion en colonne pleine hauteur, séparateurs à la
+souris, cycle complet enregistrement → relance → vignette (le mécanisme existe et compile, mais
+n'a pas été rejoué de bout en bout) — repoussé faute de temps dans cette session, à faire avant de
+considérer L2 clos.
 
 ## L3 — Hôtes SSH et canal de contrôle
 
@@ -570,3 +589,63 @@ continu, la sélection à la souris réelle (exercée par code via `System Event
 physique) et la mesure à 8 panes actifs restent à faire : le second suppose une grille pour ouvrir
 8 panes à la fois, qui n'existe qu'à partir de L2. Assumé : le risque principal de L1 (le pipeline
 PTY → libvterm → rendu) est levé, ce qui restait est une question de volume, pas de correction.
+
+### 2026-08-06 — Raccourcis : `⌘⇧X` perd son ⇧ dans `Ctrl+Maj+X`, résolu avec Alt
+
+La règle `⌘X → Ctrl+Maj+X` (« sans exception ») ne dit rien du sort des raccourcis qui combinaient
+déjà ⌘ et ⇧ côté macOS — `⌘S` (enregistrer la disposition) et `⌘⇧S` (enregistrer le workspace) sont
+deux raccourcis distincts qui, appliqués littéralement, tomberaient tous les deux sur
+`Ctrl+Maj+S` : le ⇧ d'origine et le Maj introduit par la substitution occupent la même touche.
+Même collision pour `⌘D`/`⌘⇧D` (scinder vertical/horizontal). Résolu en réservant Alt pour porter
+le modificateur macOS supplémentaire — jamais utilisé pour ces raccourcis-là côté macOS, donc sans
+collision possible : `Ctrl+Maj+S` (disposition) / `Ctrl+Maj+Alt+S` (workspace),
+`Ctrl+Maj+D` (vertical) / `Ctrl+Maj+Alt+D` (horizontal). Les raccourcis `⌘⌥X` (déplacer le focus)
+gardent leur correspondance directe Option→Alt, sans ambiguïté puisqu'aucun n'a de variante `⌘⇧X`
+concurrente pour la même lettre. Un vrai point de friction attend L5 : `⌘⇧I` (diffuser à tous) et
+`⌘⌥I` (mettre ce pane en écoute) collideraient tous les deux sur `Ctrl+Maj+Alt+I` sous ce schéma —
+à trancher quand `InputBroadcaster` sera branché, pas avant.
+
+### 2026-08-06 — `PaneWidget` emprunte le terminal, ne le possède jamais
+
+`TerminalWidget` reste possédé par sa `TerminalSession` (`std::unique_ptr`, décision du 2026-08-06
+sur L1). `PaneWidget` l'insère dans son layout via `contentLayout_->addWidget(...)`, ce qui le
+reparente au sens Qt — mais son destructeur commence toujours par
+`terminalWidget_->setParent(nullptr)` avant de se détruire lui-même, pour qu'un `PaneWidget` recyclé
+ou détruit (fusion de cellules, changement de disposition) ne déclenche jamais une double
+destruction du terminal. `GridWidget` suit la même discipline : il recycle les `PaneWidget`
+existants d'un relayout à l'autre plutôt que de tout reconstruire, et ne détruit que ceux dont la
+cellule a réellement disparu de `GridLayout`.
+
+### 2026-08-06 — `SidebarWidget` repoussé, pas oublié
+
+`SidebarView.swift` fait 728 lignes, et l'essentiel — recherche d'hôtes, catégories, menus
+« Se connecter à… » — n'a de sens qu'une fois `HostStore` posé (L3). Le construire maintenant aurait
+signifié soit une coquille vide qu'il faudrait rouvrir intégralement à L3, soit anticiper des
+décisions de L3 avant d'y être. La section « Dispositions » de la sidebar (la seule pertinente à
+L2) est sortie sous une forme minimale — deux dialogues (`QListWidget` + `LayoutThumbnail` par
+ligne) accessibles depuis le menu Fichier — plutôt que dans un panneau latéral permanent. Revisiter
+à L3 : la vraie sidebar remplacera probablement ces dialogues plutôt que de coexister avec eux.
+
+### 2026-08-06 — Onglets : `QStackedWidget`, pas de fenêtres séparées
+
+macOS ouvre un workspace par fenêtre (`WindowGroup(for: UUID)`), les onglets natifs n'étant qu'une
+présentation de plusieurs fenêtres par `NSWindow.tabbingMode`. `PLAN_LINUX.md` retient `QTabBar`
+« dans la fenêtre » comme correspondance Linux — ce qui change la nature de la structure : un seul
+`GridController` par onglet, tous vivants simultanément dans un `QStackedWidget`, `QTabBar` ne
+pilotant que l'index visible. Changer d'onglet ne doit jamais couper un shell qui tourne, exactement
+comme un onglet de navigateur — vérifié en ouvrant un second onglet et en confirmant que le premier
+garde sa session.
+
+### 2026-08-06 — Un incident de test non reproduit : ne pas suivre `System Events keystroke` à la lettre
+
+Un lancement de l'app a affiché trois panes (deux scissions) sans qu'aucun clic n'ait été fait,
+juste après une séquence de test qui enchaînait activation de fenêtre et capture d'écran. Un
+`qWarning` temporaire dans `GridController::split()` n'a plus rien affiché sur trois tentatives de
+reproduction propres (aucun appel), et un clic délibéré sur le bouton de scission a produit
+exactly une scission, comme attendu. Hypothèse retenue, sans certitude : `osascript … keystroke`
+envoyé globalement (sans cibler l'app) pendant les tests L1 précédents (`echo`, `vim`) a pu laisser
+des touches modificatrices en attente que macOS a redistribuées à la fenêtre nouvellement
+activée. Pas de correction de code — rien à corriger sans reproduction — mais un avertissement pour
+la suite : préférer `click at {x,y}` (ciblé, vérifié fiable) à `keystroke` global pour scripter des
+raccourcis clavier, et vérifier les raccourcis Ctrl+Maj+X une fois à la main, hors script, avant de
+les considérer acquis.

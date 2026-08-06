@@ -53,7 +53,16 @@ if(TERMIX_BUILD_APP)
     set(CMAKE_AUTOMOC ON)
 
     add_executable(termix_app
+        app/GridController.cpp
+        app/GridDividerWidget.cpp
+        app/GridWidget.cpp
+        app/LayoutStore.cpp
+        app/LayoutThumbnail.cpp
         app/main.cpp
+        app/MainWindow.cpp
+        app/PaneWidget.cpp
+        app/SessionManager.cpp
+        app/WorkspaceStore.cpp
         terminal/Pty.cpp
         terminal/Scrollback.cpp
         terminal/TerminalSession.cpp
