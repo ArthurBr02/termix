@@ -32,6 +32,13 @@ a reçu sa suite jumelle complète (`WorkspaceTests`, 6 cas, y compris le format
 simples structures de données, sans logique propre à éprouver avant l'arrivée de leur magasin.
 **287 tests au vert.**
 
+**L1 bien avancé le 2026-08-06.** `Pty`, `VTermBridge` (libvterm vendored en 0.3.3), `Scrollback`,
+`TerminalWidget` (rendu, cache de glyphes, palette xterm-256, clavier, souris) et `TerminalSession`
+écrits et vérifiés avec un vrai shell interactif — couleurs, glyphes Unicode, frappe, redimension-
+nement, tout correct. **292 tests au vert** côté `termix_core` (dont `XtermPalette`, `ProcessDirectory`,
+et `SSHTarget` porté au passage). Reste de la recette L1 (`vim`/`htop`/`tmux` en continu, 8 panes)
+repoussé faute de grille pour l'exercer — voir le journal.
+
 ---
 
 ## Étape 0 — Réorganisation du dépôt
@@ -149,15 +156,44 @@ Swift : seule la restitution par un shell réel prouve qu'une évasion n'a pas e
 
 ## L1 — Terminal
 
-- [ ] `Pty` : `forkpty`, `$SHELL`, `TIOCSWINSZ`, `QSocketNotifier`
-- [ ] `VTermBridge` : callbacks libvterm + `VTermStateFallbacks` pour les OSC arbitraires
-- [ ] `TerminalWidget` : rendu `QPainter` sur damage rects, cache de glyphes, palette xterm-256
-- [ ] `Scrollback` : historique, molette, barre de défilement, sélection, copie
-- [ ] Hook `onUserInput` retenant la frappe + `forward()` qui le court-circuite
-- [ ] `TerminalSession` : états, titre et répertoire annoncés
+- [x] `third_party/libvterm` vendored (0.3.3, MIT) — `include/`, `src/` et `LICENSE` seulement,
+      `CMakeLists.txt` maison (upstream n'en fournit pas). Qt6 installé via `brew install qt6` pour
+      pouvoir compiler et lancer l'app sur cette machine de développement, comme `termix_core` déjà
+      vérifié sur macOS. `TERMIX_BUILD_APP` (défaut `ON`) sépare la cible Qt de `termix_core`.
+- [x] `Pty` : `forkpty`, `$SHELL`, `TIOCSWINSZ`, `QSocketNotifier` en lecture *et* en écriture (un
+      grand collage s'écoule sur plusieurs tours de boucle plutôt que de bloquer l'interface).
+      Détection de sortie par EOF/EIO sur le maître, `waitpid` pour le code de sortie.
+- [x] `VTermBridge` : callbacks de la couche `VTermScreen` (dégâts fusionnés par ligne,
+      curseur, titre, cloche, redimensionnement, scrollback), `VTermStateFallbacks` pour l'OSC 7
+      (libvterm ne le reconnaît pas nativement — confirmé en lisant `state.c`), traduction
+      clavier/souris vers séquences via le callback de sortie de libvterm.
+- [x] `Scrollback` : pile alimentée par `sb_pushline`/`sb_popline`, plafonnée à 10 000 lignes.
+- [x] `TerminalWidget` : rendu `QPainter` sur les rectangles de dégâts, cache de glyphes (un masque
+      blanc sur transparent par (codepoint, gras, italique), recoloré par composition
+      `DestinationIn` — le calcul de police coûteux est caché, la teinte reste un calcul raster bon
+      marché par cellule), palette xterm-256 (`XtermPalette`, type pur testé). Molette, sélection
+      souris, copie presse-papiers.
+- [x] Hook `onUserInput` retenant la frappe + `forward()` qui le court-circuite — porté tel quel
+      depuis `TermixTerminalView.send`/`forward` (Swift), mais en deux méthodes séparées plutôt
+      qu'un drapeau `isForwarding` : Qt donne deux points d'entrée distincts (le signal
+      `outputReady` de `VTermBridge` pour la frappe générée, `forward()` en accès direct), pas
+      besoin de ré-entrance sur une seule fonction `send`.
+- [x] `TerminalSession` : états (`idle`/`running`/`exited`), titre et répertoire annoncés (OSC 0/2
+      et OSC 7), environnement du shell (`TERM=xterm-256color`, locale UTF-8). `PaneKind` +
+      `SSHTarget` portés au passage (`SSHTarget` manquait depuis L0). La vue est possédée par la
+      session (`unique_ptr`), jamais l'inverse — même contrainte que côté Swift, pour la même
+      raison : reconstruire la vue tuerait le processus.
+- [x] `ProcessDirectory` : `readlink /proc/<pid>/cwd`.
+- [x] `XtermPalette` : type pur (16 ANSI + cube 6×6×6 + rampe de gris), testé contre des valeurs
+      xterm connues — pas d'équivalent Swift (SwiftTerm gère sa propre palette), donc pas de suite
+      jumelle à porter, seulement une vérification contre la spec.
 
-**Recette** : `vim`, `htop`, `less`, `tmux`, resize, couleurs, souris, sélection ; puis 8 panes en
-sortie continue et mesure de la charge.
+**Recette** : partielle. Vérifié avec un vrai shell (`zsh`, prompt `oh-my-zsh` avec glyphe Unicode),
+couleurs 16/256, `ls -la` en couleur, frappe clavier, défilement plein écran, redimensionnement —
+tous corrects. **Restent à vérifier** : `vim`/`htop`/`tmux` en continu, la sélection souris à la
+souris réelle (le clic/glisser n'a été exercé que par code), et la mesure à 8 panes actifs — aucun
+n'est encore assemblé dans une grille (L2). `Logger` et `ProcessRunner` (annoncés en L1 par le plan)
+restent reportés : rien ne s'en sert encore, comme noté au 2026-08-05.
 
 ## L2 — Grille, persistance, workspaces
 
@@ -478,3 +514,59 @@ schéma 1) : `WorkspaceTests.swift` existe déjà côté macOS et teste le type 
 `PreferencesDocument` et `CronHistoryEntry` n'ont pas d'équivalent — leurs suites Swift
 (`PreferencesStoreTests`, `CronHistoryStoreTests`) sont entièrement des tests de magasin, hors de
 portée avant L5.
+
+### 2026-08-06 — `TerminalWidget` possède `Pty` et `VTermBridge`, `TerminalSession` possède `TerminalWidget`
+
+Côté Swift, `LocalProcessTerminalView` (SwiftTerm) possède déjà le PTY et l'émulateur ; `TermixTerminalView`
+l'habille, et `TerminalSession` garde cette vue (`let view = TermixTerminalView(...)`) plutôt que
+l'inverse — précisément pour qu'un rebuild SwiftUI ne tue jamais le processus. Sans bibliothèque
+toute faite côté Linux, la même hiérarchie se reconstruit à la main : `TerminalWidget` fait le
+travail que SwiftTerm faisait (PTY, émulation, rendu), `TerminalSession` la garde dans un
+`std::unique_ptr` et ne la reconstruit jamais.
+
+Piège Qt propre à ce choix : `QMainWindow::setCentralWidget()` reparente la vue en tant qu'enfant
+`QObject` de la fenêtre — si `TerminalSession` était *aussi* un enfant `QObject` de cette même
+fenêtre, l'ordre de destruction des enfants Qt (non garanti) pourrait tenter de détruire deux fois
+la même `TerminalWidget`. Réglé en gardant `TerminalSession` hors de l'arbre `QObject` de la
+fenêtre (un `std::unique_ptr` local dans `main()`, déclaré après la fenêtre pour se détruire avant
+elle à la sortie de la portée — ordre C++ standard, pas une hypothèse sur Qt). Un futur magasin de
+sessions (L2) devra respecter la même règle : détruire les sessions avant leur conteneur graphique.
+
+### 2026-08-06 — Cache de glyphes : un masque blanc, recoloré par composition
+
+Mettre en cache un bitmap par (glyphe, couleur exacte) exploserait avec le vrai couleur (16M
+combinaisons possibles en RGB direct). À la place, `glyphMask()` cache un masque blanc sur
+transparent par (point de code, gras, italique) — c'est le rendu de police (hinting, shaping) qui
+coûte, pas la couleur. Au moment de peindre, une petite image de la taille d'une cellule est remplie
+de la couleur voulue puis composée avec `CompositionMode_DestinationIn` contre le masque : l'étape
+coûteuse est en cache, la teinte par cellule reste un calcul raster bon marché. Non optimisé plus
+loin (pas de cache par (glyphe, couleur)) faute de nécessité mesurée — à revisiter si le profilage
+à 8 panes (recette encore à faire) le justifie.
+
+### 2026-08-06 — Ctrl+lettre : envoyer la lettre de base, pas l'octet de contrôle de Qt
+
+`QKeyEvent::text()` pour Ctrl+C rend déjà `"\x03"` sur la plupart des plateformes — mais
+`vterm_keyboard_unichar` (lu dans `keyboard.c`) attend la lettre de base (`'c'`) accompagnée de
+`VTERM_MOD_CTRL`, et calcule lui-même l'octet de contrôle (`c &= 0x1f`). C'est nécessaire pour les
+cas qu'il route en CSI-u (Ctrl-I/J/M/[, qui collident sinon avec Tab/Entrée/Échap) : lui donner
+directement l'octet déjà réduit par Qt les casserait. `TerminalWidget::keyPressEvent` détecte donc
+Ctrl+A..Z spécifiquement et envoie la lettre minuscule, pas `event->text()` ; tout le reste (Ctrl
+sur la ponctuation) passe par le texte de Qt tel quel, non revérifié — lacune connue, à combler si
+un cas réel remonte.
+
+### 2026-08-06 — `SSHTarget` manquait, ajouté à `ssh/TermixHost.hpp`
+
+`PaneKind::ssh(SSHTarget)` (nécessaire à `TerminalSession`) référence un type qui existe côté Swift
+(`SSH/TermixHost.swift`) mais n'avait jamais été porté — L0 s'était arrêté à `TermixHost` et
+`HostsDocument`. Ajouté au même fichier, sans sérialisation JSON (il ne l'est pas non plus côté
+Swift : « Tout ce qu'il faut pour lancer une session, figé au moment de l'ouverture », jamais écrit
+sur disque).
+
+### 2026-08-06 — Recette L1 partielle, faute de grille pour l'exercer pleinement
+
+Vérifié avec un vrai shell interactif (`zsh`/`oh-my-zsh`, glyphe Unicode `➜`, couleurs 16 et 256,
+`ls -la` en couleur, frappe clavier, redimensionnement) — tout correct. `vim`/`htop`/`tmux` en
+continu, la sélection à la souris réelle (exercée par code via `System Events`, jamais à la souris
+physique) et la mesure à 8 panes actifs restent à faire : le second suppose une grille pour ouvrir
+8 panes à la fois, qui n'existe qu'à partir de L2. Assumé : le risque principal de L1 (le pipeline
+PTY → libvterm → rendu) est levé, ce qui restait est une question de volume, pas de correction.

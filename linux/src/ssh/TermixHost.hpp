@@ -61,4 +61,17 @@ struct HostsDocument {
 void to_json(nlohmann::json& json, const HostsDocument& document);
 void from_json(const nlohmann::json& json, HostsDocument& document);
 
+/// Tout ce qu'il faut pour lancer une session vers un hôte, figé au moment de l'ouverture.
+///
+/// La session ne garde pas de référence vers le magasin : modifier une fiche ne doit pas changer
+/// sous les pieds d'une connexion déjà en cours. Jamais sérialisé.
+struct SSHTarget {
+    Uuid hostID;
+    std::string displayName;
+    /// Arguments passés à `/usr/bin/ssh`, dans l'ordre.
+    std::vector<std::string> arguments;
+
+    friend bool operator==(const SSHTarget&, const SSHTarget&) = default;
+};
+
 }  // namespace termix

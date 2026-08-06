@@ -19,6 +19,7 @@ add_executable(termix_tests
     JsonStoreTests.cpp
     Osc7ParserTests.cpp
     PathsTests.cpp
+    ProcessDirectoryTests.cpp
     ResultTests.cpp
     SFTPWireTests.cpp
     SSHCommandBuilderTests.cpp
@@ -27,6 +28,7 @@ add_executable(termix_tests
     TypedLineTests.cpp
     UuidTests.cpp
     WorkspaceTests.cpp
+    XtermPaletteTests.cpp
 )
 
 target_link_libraries(termix_tests PRIVATE termix_core Catch2::Catch2WithMain)

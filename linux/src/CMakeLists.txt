@@ -34,7 +34,9 @@ add_library(termix_core
     support/Uuid.cpp
     terminal/DangerGuard.cpp
     terminal/Osc7Parser.cpp
+    terminal/ProcessDirectory.cpp
     terminal/TypedLine.cpp
+    terminal/XtermPalette.cpp
 )
 
 target_include_directories(termix_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -42,3 +44,27 @@ target_link_libraries(termix_core PUBLIC nlohmann_json::nlohmann_json)
 target_compile_options(termix_core PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
 )
+
+# L'application elle-même : seule cette cible connaît Qt et libvterm. `termix_core` reste
+# compilable et testable sans les deux (voir le journal du 2026-08-05).
+if(TERMIX_BUILD_APP)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
+    set(CMAKE_AUTOMOC ON)
+
+    add_executable(termix_app
+        app/main.cpp
+        terminal/Pty.cpp
+        terminal/Scrollback.cpp
+        terminal/TerminalSession.cpp
+        terminal/TerminalWidget.cpp
+        terminal/VTermBridge.cpp
+    )
+    set_target_properties(termix_app PROPERTIES OUTPUT_NAME termix)
+
+    target_link_libraries(termix_app PRIVATE termix_core vterm Qt6::Widgets)
+    target_compile_definitions(termix_app PRIVATE TERMIX_VERSION="${PROJECT_VERSION}")
+    target_compile_options(termix_app PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
+    )
+endif()
