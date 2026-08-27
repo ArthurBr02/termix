@@ -649,3 +649,18 @@ activée. Pas de correction de code — rien à corriger sans reproduction — m
 la suite : préférer `click at {x,y}` (ciblé, vérifié fiable) à `keystroke` global pour scripter des
 raccourcis clavier, et vérifier les raccourcis Ctrl+Maj+X une fois à la main, hors script, avant de
 les considérer acquis.
+
+### 2026-08-27 — À rattraper : `TermixHost::forwardAgent` et le renouvellement du maître
+
+Ajouté côté macOS ce jour, à porter tel quel quand le code Linux reviendra (voir `progress.md`
+pour le pourquoi complet) :
+
+- `TermixHost::forwardAgent`, **facultatif à la lecture et vrai par défaut** — une fiche sans le
+  champ transfère l'agent. `HostsDocument` reste en schéma 3, délibérément.
+- `SSHCommandBuilder` pose `-o ForwardAgent=yes|no` sur **toutes** les sessions, après les
+  `extraOptions`, jamais omis : le maître de multiplexage fige la valeur qu'il avait à sa naissance
+  et l'impose ensuite à tout ce qui s'y greffe.
+- `SSHCommandBuilder::requiresFreshControlMaster` + l'envoi de `-O exit` depuis `HostStore::save`.
+- Tests jumeaux de `SSHCommandBuilderTests.swift` (transfert explicite, `no` énoncé et non omis,
+  `extraOptions` prioritaires, renouvellement du maître) et de `TermixHostTests.swift` (fiche
+  d'avant l'option relue cochée, aller-retour JSON).

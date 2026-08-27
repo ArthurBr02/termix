@@ -829,3 +829,41 @@ Consigner ici tout écart à `PLAN_INITIAL.md`, avec sa raison. Format : date, d
   réassignable. Écarté : fermer les panes concernés, qui reviendrait à couper un job en cours au
   motif qu'on range sa configuration. Écarté aussi : conserver les hôtes en cours d'usage, qui
   donnerait un état ne correspondant ni à l'archive ni à l'avant, et impossible à expliquer.
+- **2026-08-27 — Le maître de multiplexage fige `ForwardAgent`, d'où une option explicite dans la
+  fiche.** Symptôme rapporté : agent absent des sessions ouvertes par Termix, alors que
+  `~/.ssh/config` porte bien `Host *` → `ForwardAgent yes`. Mesuré sur un hôte réel, trois relevés :
+  `ssh -G` avec la ligne de commande exacte de Termix résout `forwardagent yes` (la config est donc
+  lue, `-F /dev/null` n'étant pas passé) ; une connexion directe `ControlPath=none` transfère
+  l'agent ; la même session à travers le socket de multiplexage de Termix rend un `SSH_AUTH_SOCK`
+  vide. Cause isolée par un maître monté à la main avec `ForwardAgent=no` : un esclave qui demande
+  explicitement `ForwardAgent=yes` n'obtient rien. **C'est le maître qui décide, et il décide une
+  fois pour toutes** — les options de la session qui s'y greffe ne sont pas rejouées. Le cas
+  d'Arthur en découlait : son maître datait de 10:13:50, son `ssh_config` avait été modifié à
+  10:20:51, et les panes ouverts après se raccrochaient au maître d'avant.
+  Conséquence de conception : dépendre du `ssh_config` pour une option figée par le maître est
+  intenable — l'utilisateur change sa config, rien ne bouge, et rien ne le lui dit. `ForwardAgent`
+  devient donc un champ de fiche, **posé explicitement sur la ligne de commande à chaque session**,
+  `yes` comme `no`. Placé après les `extraOptions`, pour qu'un `ForwardAgent=` écrit à la main
+  continue de l'emporter (`ssh` retient la première valeur, comme pour `ControlMaster`).
+- **2026-08-27 — Coché par défaut, y compris pour les fiches déjà écrites.** Choix d'Arthur, et le
+  seul cohérent avec l'existant : ces fiches transféraient déjà l'agent via son `Host *`, un défaut
+  à `no` le leur retirerait sans prévenir. Comme la synthèse de `Codable` n'applique **pas** les
+  valeurs par défaut aux clés absentes, `TermixHost` a désormais un `init(from:)` écrit à la main —
+  quinze lignes de recopie pour un seul `decodeIfPresent(…) ?? true`, mais le défaut vit à un seul
+  endroit et ne peut pas être oublié. Écartés : un `Bool?` avec un `?? true` disséminé chez les
+  appelants, et l'astuce de l'extension de `KeyedDecodingContainer`, trop maligne pour ce qu'elle
+  résout.
+  **Pas de passage en schéma 4**, contrairement à `category` le 2026-08-06 : la situation est
+  l'inverse. Là, une version ignorante aurait effacé un champ renseigné ; ici, `forwardAgent` absent
+  se relit comme `true`, qui est justement ce que ferait la version ignorante. Un aller-retour par
+  une vieille version est donc sans perte, et refuser le fichier coûterait plus qu'il ne protège.
+- **2026-08-27 — Modifier une fiche tue le maître, quand la modification le mérite.** Sans quoi le
+  bug précédent se rejoue sous une autre forme : décocher le transfert d'agent n'aurait d'effet
+  qu'au prochain maître, soit après la mort des panes ouverts plus les 60 s de `ControlPersist`.
+  `SSHCommandBuilder.requiresFreshControlMaster` compare les deux lignes de commande complètes
+  plutôt qu'une liste de champs — ça couvre gratuitement la chaîne de rebonds, dont le `-J` dépend
+  de fiches tierces. Court-circuit d'abord : si destination ou port changent, `%C` change, le maître
+  n'est de toute façon pas réutilisé et il n'y a rien à tuer. Sinon `HostStore.save` envoie
+  `-O exit` ; les sessions tombent et se rouvrent d'elles-mêmes par le backoff d'`AppState`, avec
+  les nouvelles options. Écarté : prévenir l'utilisateur et le laisser reconnecter à la main — c'est
+  exactement l'état de choses qui a produit le bug.

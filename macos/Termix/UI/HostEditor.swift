@@ -19,6 +19,7 @@ struct HostEditor: View {
     @State private var identityFile = ""
     @State private var proxyJumpID: UUID?
     @State private var extraOptions = ""
+    @State private var forwardAgent = true
     @State private var isProduction = false
     @State private var note = ""
     @State private var category = ""
@@ -34,7 +35,7 @@ struct HostEditor: View {
 
     /// Vrai si des réglages avancés sont déjà renseignés : inutile de les cacher à l'ouverture.
     private var hasAdvancedSettings: Bool {
-        proxyJumpID != nil || !extraOptions.isEmpty || !identityFile.isEmpty
+        proxyJumpID != nil || !extraOptions.isEmpty || !identityFile.isEmpty || !forwardAgent
     }
 
     var body: some View {
@@ -93,6 +94,12 @@ struct HostEditor: View {
                                 Text(candidate.name).tag(UUID?.some(candidate.id))
                             }
                         }
+                        Toggle("Transférer l'agent SSH", isOn: $forwardAgent)
+                        Text("Les clés de votre agent local servent aussi depuis ce serveur, "
+                             + "pour rebondir vers un autre. À décocher sur une machine dont vous "
+                             + "n'avez pas le contrôle.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         TextField(
                             "Options ssh", text: $extraOptions,
                             prompt: Text("ServerAliveInterval=30"), axis: .vertical
@@ -106,7 +113,7 @@ struct HostEditor: View {
             .formStyle(.grouped)
             // Sans hauteur explicite, la feuille se dimensionne sur un `Form` réduit au minimum et
             // le premier bloc de champs se retrouve hors champ, à faire défiler.
-            .frame(minHeight: showsAdvanced ? 420 : 260)
+            .frame(minHeight: showsAdvanced ? 490 : 260)
 
             if let validationError {
                 Label(validationError, systemImage: "exclamationmark.triangle")
@@ -144,6 +151,7 @@ struct HostEditor: View {
         identityFile = existing.identityFile ?? ""
         proxyJumpID = existing.proxyJumpID
         extraOptions = existing.extraOptions.joined(separator: "\n")
+        forwardAgent = existing.forwardAgent
         isProduction = existing.isProduction
         note = existing.note ?? ""
         category = existing.category ?? ""
@@ -164,6 +172,7 @@ struct HostEditor: View {
                 .split(separator: "\n")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty },
+            forwardAgent: forwardAgent,
             isProduction: isProduction,
             symbolName: existing?.symbolName,
             lastConnected: existing?.lastConnected,

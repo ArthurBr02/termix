@@ -17,13 +17,13 @@ struct SSHCommandBuilderTests {
     @Test("Le minimum : un pseudo-terminal et une destination")
     func minimalHost() throws {
         let host = TermixHost(name: "Web", hostName: "10.0.0.1")
-        #expect(try build(host) == ["-tt", "--", "10.0.0.1"])
+        #expect(try build(host) == ["-tt", "-o", "ForwardAgent=yes", "--", "10.0.0.1"])
     }
 
     @Test("Utilisateur collé à l'adresse")
     func userIsPrefixed() throws {
         let host = TermixHost(name: "Web", hostName: "10.0.0.1", user: "deploy")
-        #expect(try build(host) == ["-tt", "--", "deploy@10.0.0.1"])
+        #expect(try build(host) == ["-tt", "-o", "ForwardAgent=yes", "--", "deploy@10.0.0.1"])
     }
 
     @Test("Fiche complète")
@@ -42,6 +42,7 @@ struct SSHCommandBuilderTests {
             "-i", "/keys/id_ed25519",
             "-o", "ServerAliveInterval=30",
             "-o", "StrictHostKeyChecking=yes",
+            "-o", "ForwardAgent=yes",
             "--", "deploy@web.example.net",
         ])
     }
@@ -70,7 +71,8 @@ struct SSHCommandBuilderTests {
             name: "Web", hostName: "10.0.0.1", user: "deploy", proxyJumpID: bastion.id
         )
         #expect(try build(web, others: [bastion]) == [
-            "-tt", "-J", "arthur@bastion.example.net", "--", "deploy@10.0.0.1",
+            "-tt", "-J", "arthur@bastion.example.net",
+            "-o", "ForwardAgent=yes", "--", "deploy@10.0.0.1",
         ])
     }
 
@@ -190,6 +192,75 @@ struct SSHCommandBuilderTests {
         #expect(throws: SSHCommandBuilder.BuildError.self) { try build(web, others: [bastion]) }
     }
 
+    // MARK: - Transfert d'agent
+
+    @Test("Le transfert d'agent est posé explicitement, et coché par défaut")
+    func forwardAgentIsExplicitAndOnByDefault() throws {
+        let host = TermixHost(name: "Web", hostName: "10.0.0.1")
+        #expect(host.forwardAgent)
+        #expect(try build(host).contains("ForwardAgent=yes"))
+    }
+
+    @Test("Décoché, l'option est posée à `no` — pas simplement omise")
+    func forwardAgentOffIsStated() throws {
+        // L'omettre laisserait le `ssh_config` décider, et le maître de multiplexage figerait ce
+        // choix pour toutes les sessions suivantes.
+        let host = TermixHost(name: "Web", hostName: "10.0.0.1", forwardAgent: false)
+        let arguments = try build(host)
+        #expect(arguments.contains("ForwardAgent=no"))
+        #expect(!arguments.contains("ForwardAgent=yes"))
+    }
+
+    @Test("Un ForwardAgent écrit dans la fiche l'emporte sur le nôtre")
+    func extraOptionWinsOverForwardAgent() throws {
+        let host = TermixHost(
+            name: "Web", hostName: "10.0.0.1", extraOptions: ["ForwardAgent=no"]
+        )
+        let arguments = try build(host)
+        let theirs = try #require(arguments.firstIndex(of: "ForwardAgent=no"))
+        let ours = try #require(arguments.firstIndex(of: "ForwardAgent=yes"))
+        #expect(theirs < ours)
+    }
+
+    // MARK: - Renouvellement du maître
+
+    @Test("Une option figée par le maître exige d'en ouvrir un neuf", arguments: [0, 1, 2, 3])
+    func freezingChangesRequireFreshMaster(field: Int) {
+        let jump = TermixHost(name: "Bastion", hostName: "b.example.net")
+        let before = TermixHost(name: "Web", hostName: "10.0.0.1", user: "deploy")
+        var after = before
+        switch field {
+        case 0: after.forwardAgent = false
+        case 1: after.identityFile = "/keys/id_ed25519"
+        case 2: after.proxyJumpID = jump.id
+        default: after.extraOptions = ["ServerAliveInterval=30"]
+        }
+        #expect(SSHCommandBuilder.requiresFreshControlMaster(from: before, to: after) {
+            $0 == jump.id ? jump : nil
+        })
+    }
+
+    @Test("Ce que le maître ne fige pas le laisse en place")
+    func cosmeticChangesKeepTheMaster() {
+        let before = TermixHost(name: "Web", hostName: "10.0.0.1", user: "deploy")
+        var after = before
+        after.name = "Serveur web"
+        after.note = "à migrer"
+        after.category = "Prod"
+        after.isProduction = true
+        after.lastConnected = Date()
+        #expect(!SSHCommandBuilder.requiresFreshControlMaster(from: before, to: after) { _ in nil })
+    }
+
+    @Test("Changer de destination ne demande rien : le socket n'est déjà plus le même")
+    func newDestinationNeedsNoExit() {
+        let before = TermixHost(name: "Web", hostName: "10.0.0.1", user: "deploy")
+        var after = before
+        after.hostName = "10.0.0.2"
+        after.forwardAgent = false
+        #expect(!SSHCommandBuilder.requiresFreshControlMaster(from: before, to: after) { _ in nil })
+    }
+
     // MARK: - Multiplexage
 
     @Test("Sans chemin de socket, aucune option de multiplexage")
@@ -206,6 +277,7 @@ struct SSHCommandBuilderTests {
 
         #expect(arguments == [
             "-tt",
+            "-o", "ForwardAgent=yes",
             "-o", "ControlMaster=auto",
             "-o", "ControlPath=/tmp/cm/%C",
             "-o", "ControlPersist=60",

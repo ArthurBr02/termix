@@ -21,6 +21,8 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
     var proxyJumpID: UUID?
     /// Options `-o` brutes, pour ce que la fiche n'expose pas.
     var extraOptions: [String]
+    /// `ForwardAgent`. Absent des fiches antérieures à l'option : coché, comme sur une fiche neuve.
+    var forwardAgent: Bool
 
     // Métadonnées propres à Termix.
     var isProduction: Bool
@@ -39,6 +41,7 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
         identityFile: String? = nil,
         proxyJumpID: UUID? = nil,
         extraOptions: [String] = [],
+        forwardAgent: Bool = true,
         isProduction: Bool = false,
         symbolName: String? = nil,
         lastConnected: Date? = nil,
@@ -53,11 +56,32 @@ struct TermixHost: Codable, Equatable, Sendable, Identifiable {
         self.identityFile = identityFile
         self.proxyJumpID = proxyJumpID
         self.extraOptions = extraOptions
+        self.forwardAgent = forwardAgent
         self.isProduction = isProduction
         self.symbolName = symbolName
         self.lastConnected = lastConnected
         self.note = note
         self.category = category
+    }
+
+    /// Écrit à la main pour un seul champ : la synthèse de `Codable` ne retomberait pas sur la
+    /// valeur par défaut, et une fiche d'avant l'option arriverait sans transfert d'agent.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        hostName = try container.decode(String.self, forKey: .hostName)
+        user = try container.decodeIfPresent(String.self, forKey: .user)
+        port = try container.decodeIfPresent(Int.self, forKey: .port)
+        identityFile = try container.decodeIfPresent(String.self, forKey: .identityFile)
+        proxyJumpID = try container.decodeIfPresent(UUID.self, forKey: .proxyJumpID)
+        extraOptions = try container.decodeIfPresent([String].self, forKey: .extraOptions) ?? []
+        forwardAgent = try container.decodeIfPresent(Bool.self, forKey: .forwardAgent) ?? true
+        isProduction = try container.decodeIfPresent(Bool.self, forKey: .isProduction) ?? false
+        symbolName = try container.decodeIfPresent(String.self, forKey: .symbolName)
+        lastConnected = try container.decodeIfPresent(Date.self, forKey: .lastConnected)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
+        category = try container.decodeIfPresent(String.self, forKey: .category)
     }
 
     /// Ce qu'affiche la barre latérale sous le nom.

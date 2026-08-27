@@ -43,6 +43,7 @@ final class HostStore {
     func save(_ host: TermixHost) async {
         var host = host
         host.category = Self.normalized(host.category)
+        let previous = self[host.id]
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
             hosts[index] = host
         } else {
@@ -50,6 +51,14 @@ final class HostStore {
         }
         sort()
         await persist()
+
+        // Les sessions ouvertes tombent et se rouvrent d'elles-mêmes, avec les nouvelles options.
+        let needsFreshMaster = previous.map {
+            SSHCommandBuilder.requiresFreshControlMaster(from: $0, to: host) { self[$0] }
+        }
+        if needsFreshMaster == true {
+            await controlChannel(for: host.id)?.disconnect()
+        }
     }
 
     func delete(_ id: UUID) async {

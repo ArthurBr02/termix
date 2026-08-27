@@ -73,6 +73,9 @@ enum SSHCommandBuilder {
         for option in host.extraOptions where !option.isEmpty {
             arguments += ["-o", option]
         }
+        // Posé explicitement plutôt que laissé au `ssh_config` : le maître de multiplexage fige la
+        // valeur qu'il avait à sa naissance et l'impose à toutes les sessions qui s'y grefferont.
+        arguments += ["-o", "ForwardAgent=\(host.forwardAgent ? "yes" : "no")"]
         if let controlPath {
             arguments += multiplexingOptions(controlPath: controlPath)
         }
@@ -89,6 +92,21 @@ enum SSHCommandBuilder {
             arguments.append(ShellIntegration.resumeCommand(in: initialDirectory))
         }
         return arguments
+    }
+
+    /// Vrai si passer de `previous` à `host` demande de tuer le maître de multiplexage en place.
+    ///
+    /// `%C` ne condense que destination et port : toute autre différence laisse la session se
+    /// raccrocher à un maître qui impose encore les options de sa naissance.
+    static func requiresFreshControlMaster(
+        from previous: TermixHost,
+        to host: TermixHost,
+        resolve: (UUID) -> TermixHost?
+    ) -> Bool {
+        guard destination(for: previous) == destination(for: host), previous.port == host.port
+        else { return false }
+        return (try? arguments(for: previous, resolve: resolve))
+            != (try? arguments(for: host, resolve: resolve))
     }
 
     /// `[utilisateur@]hôte`, ce que `ssh` attend comme destination.
