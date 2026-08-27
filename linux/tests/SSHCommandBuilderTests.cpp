@@ -54,14 +54,14 @@ TEST_CASE("Le minimum : un pseudo-terminal et une destination", "[SSHCommandBuil
     const auto host = makeHost("Web", "10.0.0.1");
     const auto result = build(host);
     REQUIRE(result.ok());
-    REQUIRE(result.value() == Args{"-tt", "--", "10.0.0.1"});
+    REQUIRE(result.value() == Args{"-tt", "-o", "ForwardAgent=yes", "--", "10.0.0.1"});
 }
 
 TEST_CASE("Utilisateur collé à l'adresse", "[SSHCommandBuilder]") {
     const auto host = makeHost("Web", "10.0.0.1", "deploy");
     const auto result = build(host);
     REQUIRE(result.ok());
-    REQUIRE(result.value() == Args{"-tt", "--", "deploy@10.0.0.1"});
+    REQUIRE(result.value() == Args{"-tt", "-o", "ForwardAgent=yes", "--", "deploy@10.0.0.1"});
 }
 
 TEST_CASE("Fiche complète", "[SSHCommandBuilder]") {
@@ -74,6 +74,7 @@ TEST_CASE("Fiche complète", "[SSHCommandBuilder]") {
     REQUIRE(result.value() == Args{
         "-tt", "-p", "2222", "-i", "/keys/id_ed25519",
         "-o", "ServerAliveInterval=30", "-o", "StrictHostKeyChecking=yes",
+        "-o", "ForwardAgent=yes",
         "--", "deploy@web.example.net",
     });
 }
@@ -107,7 +108,9 @@ TEST_CASE("Rebond simple", "[SSHCommandBuilder]") {
     const auto web = makeHost("Web", "10.0.0.1", "deploy", std::nullopt, std::nullopt, bastion.id);
     const auto result = build(web, {bastion});
     REQUIRE(result.ok());
-    REQUIRE(result.value() == Args{"-tt", "-J", "arthur@bastion.example.net", "--", "deploy@10.0.0.1"});
+    REQUIRE(result.value() == Args{
+        "-tt", "-J", "arthur@bastion.example.net", "-o", "ForwardAgent=yes", "--", "deploy@10.0.0.1",
+    });
 }
 
 TEST_CASE("Le port du rebond est collé au format hôte:port", "[SSHCommandBuilder]") {
@@ -228,6 +231,90 @@ TEST_CASE("Un rebond invalide contamine l'hôte qui s'en sert", "[SSHCommandBuil
     REQUIRE_FALSE(build(web, {bastion}).ok());
 }
 
+// MARK: - Transfert d'agent
+
+TEST_CASE("Le transfert d'agent est posé explicitement, et coché par défaut", "[SSHCommandBuilder]") {
+    const auto host = makeHost("Web", "10.0.0.1");
+    REQUIRE(host.forwardAgent);
+    const auto result = build(host);
+    REQUIRE(result.ok());
+    const auto& args = result.value();
+    REQUIRE(std::find(args.begin(), args.end(), "ForwardAgent=yes") != args.end());
+}
+
+TEST_CASE("Décoché, l'option est posée à `no` — pas simplement omise", "[SSHCommandBuilder]") {
+    // L'omettre laisserait le `ssh_config` décider, et le maître de multiplexage figerait ce choix
+    // pour toutes les sessions suivantes.
+    auto host = makeHost("Web", "10.0.0.1");
+    host.forwardAgent = false;
+    const auto result = build(host);
+    REQUIRE(result.ok());
+    const auto& args = result.value();
+    REQUIRE(std::find(args.begin(), args.end(), "ForwardAgent=no") != args.end());
+    REQUIRE(std::find(args.begin(), args.end(), "ForwardAgent=yes") == args.end());
+}
+
+TEST_CASE("Un ForwardAgent écrit dans la fiche l'emporte sur le nôtre", "[SSHCommandBuilder]") {
+    const auto host = makeHost(
+        "Web", "10.0.0.1", std::nullopt, std::nullopt, std::nullopt, std::nullopt, {"ForwardAgent=no"}
+    );
+    const auto result = build(host);
+    REQUIRE(result.ok());
+    const auto& args = result.value();
+    const auto theirs = std::find(args.begin(), args.end(), "ForwardAgent=no");
+    const auto ours = std::find(args.begin(), args.end(), "ForwardAgent=yes");
+    REQUIRE(theirs != args.end());
+    REQUIRE(ours != args.end());
+    REQUIRE(std::distance(args.begin(), theirs) < std::distance(args.begin(), ours));
+}
+
+// MARK: - Renouvellement du maître
+
+TEST_CASE("Une option figée par le maître exige d'en ouvrir un neuf", "[SSHCommandBuilder]") {
+    const auto jump = makeHost("Bastion", "b.example.net");
+    const auto before = makeHost("Web", "10.0.0.1", "deploy");
+    auto after = before;
+
+    const int field = GENERATE(0, 1, 2, 3);
+    switch (field) {
+        case 0: after.forwardAgent = false; break;
+        case 1: after.identityFile = "/keys/id_ed25519"; break;
+        case 2: after.proxyJumpID = jump.id; break;
+        default: after.extraOptions = {"ServerAliveInterval=30"}; break;
+    }
+
+    const auto resolve = [jump](const Uuid& id) -> std::optional<TermixHost> {
+        if (id == jump.id) return jump;
+        return std::nullopt;
+    };
+    REQUIRE(SSHCommandBuilder::requiresFreshControlMaster(before, after, resolve));
+}
+
+TEST_CASE("Ce que le maître ne fige pas le laisse en place", "[SSHCommandBuilder]") {
+    const auto before = makeHost("Web", "10.0.0.1", "deploy");
+    auto after = before;
+    after.name = "Serveur web";
+    after.note = "à migrer";
+    after.category = "Prod";
+    after.isProduction = true;
+    after.lastConnected = "2026-08-27T08:13:50Z";
+
+    REQUIRE_FALSE(SSHCommandBuilder::requiresFreshControlMaster(before, after, [](const Uuid&) {
+        return std::nullopt;
+    }));
+}
+
+TEST_CASE("Changer de destination ne demande rien : le socket n'est déjà plus le même", "[SSHCommandBuilder]") {
+    const auto before = makeHost("Web", "10.0.0.1", "deploy");
+    auto after = before;
+    after.hostName = "10.0.0.2";
+    after.forwardAgent = false;
+
+    REQUIRE_FALSE(SSHCommandBuilder::requiresFreshControlMaster(before, after, [](const Uuid&) {
+        return std::nullopt;
+    }));
+}
+
 // MARK: - Multiplexage
 
 TEST_CASE("Sans chemin de socket, aucune option de multiplexage", "[SSHCommandBuilder]") {
@@ -245,7 +332,8 @@ TEST_CASE("Les trois options de multiplexage sont posées, avant le --", "[SSHCo
     );
     REQUIRE(result.ok());
     REQUIRE(result.value() == Args{
-        "-tt", "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/cm/%C", "-o", "ControlPersist=60",
+        "-tt", "-o", "ForwardAgent=yes",
+        "-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/cm/%C", "-o", "ControlPersist=60",
         "--", "10.0.0.1",
     });
 }

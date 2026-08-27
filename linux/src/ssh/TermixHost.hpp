@@ -31,6 +31,8 @@ struct TermixHost {
     std::optional<Uuid> proxyJumpID;
     /// Options `-o` brutes, pour ce que la fiche n'expose pas.
     std::vector<std::string> extraOptions;
+    /// `ForwardAgent`. Absent des fiches antérieures à l'option : coché, comme sur une fiche neuve.
+    bool forwardAgent = true;
 
     // Métadonnées propres à Termix.
     bool isProduction = false;

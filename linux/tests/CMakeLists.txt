@@ -25,6 +25,7 @@ add_executable(termix_tests
     SSHCommandBuilderTests.cpp
     ShellIntegrationTests.cpp
     SnippetTemplateTests.cpp
+    TermixHostTests.cpp
     TypedLineTests.cpp
     UuidTests.cpp
     WorkspaceTests.cpp

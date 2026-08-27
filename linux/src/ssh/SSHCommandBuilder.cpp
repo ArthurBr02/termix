@@ -232,6 +232,11 @@ Result<std::vector<std::string>, BuildError> arguments(
         args.push_back("-o");
         args.push_back(option);
     }
+    // Posé explicitement plutôt que laissé au `ssh_config` : le maître de multiplexage fige la
+    // valeur qu'il avait à sa naissance et l'impose à toutes les sessions qui s'y grefferont.
+    args.push_back("-o");
+    args.push_back(host.forwardAgent ? "ForwardAgent=yes" : "ForwardAgent=no");
+
     if (controlPath) {
         const auto mux = multiplexingOptions(*controlPath);
         args.insert(args.end(), mux.begin(), mux.end());
@@ -252,6 +257,17 @@ Result<std::vector<std::string>, BuildError> arguments(
     }
 
     return args;
+}
+
+bool requiresFreshControlMaster(const TermixHost& previous, const TermixHost& host, const Resolve& resolve) {
+    // Court-circuit : destination ou port différents, donc `%C` différent — le maître en place
+    // n'est de toute façon pas celui que la nouvelle session rejoindrait, il n'y a rien à tuer.
+    if (destination(previous) != destination(host) || previous.port != host.port) return false;
+
+    const auto before = arguments(previous, resolve);
+    const auto after = arguments(host, resolve);
+    if (!before.ok() || !after.ok()) return before.ok() != after.ok();
+    return before.value() != after.value();
 }
 
 Result<ControlEndpoint, BuildError> controlEndpoint(const TermixHost& host, const std::string& controlPath) {

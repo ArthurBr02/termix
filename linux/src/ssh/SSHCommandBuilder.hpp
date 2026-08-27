@@ -78,6 +78,14 @@ using Resolve = std::function<std::optional<TermixHost>(const Uuid&)>;
     std::optional<std::string> controlPath = std::nullopt
 );
 
+/// Vrai si passer de `previous` à `host` demande de tuer le maître de multiplexage en place.
+///
+/// `%C` ne condense que destination et port : toute autre différence laisse la session se
+/// raccrocher à un maître qui impose encore les options de sa naissance.
+[[nodiscard]] bool requiresFreshControlMaster(
+    const TermixHost& previous, const TermixHost& host, const Resolve& resolve
+);
+
 /// `[utilisateur@]hôte`, ce que `ssh` attend comme destination.
 [[nodiscard]] std::string destination(const TermixHost& host);
 
