@@ -664,3 +664,78 @@ pour le pourquoi complet) :
 - Tests jumeaux de `SSHCommandBuilderTests.swift` (transfert explicite, `no` énoncé et non omis,
   `extraOptions` prioritaires, renouvellement du maître) et de `TermixHostTests.swift` (fiche
   d'avant l'option relue cochée, aller-retour JSON).
+
+### 2026-08-27 — `linux/` restauré, puis une vraie passe de design
+
+Le dossier avait disparu au « ménage » (`d13bbd6`). Il est revenu à l'identique depuis `fe0af95`
+(commit `487ee41`) : L0–L2, 292 tests, rien de modifié. La question qui a déclenché tout ça était
+« un portage Java ne serait-il pas plus simple ? » — non, et pour une raison qui vaut d'être notée :
+Java simplifierait la moitié qui se transpose déjà littéralement (types purs, `ssh`, SFTP sur tubes)
+et **compliquerait celle qui était le seul vrai risque du projet**. Pas de PTY dans le JDK (donc
+pty4j en natif, ou `forkpty` par FFM avec un `fork` dans une JVM multithreadée), libvterm à traverser
+en FFM/JNA sur le chemin chaud, ou JediTerm qui impose sa boîte exactement comme VTE — or il faut
+intercepter les frappes *avant* le PTY et lire les OSC arbitraires. Le vrai grief n'était pas le
+C++ : c'était que le chrome n'avait jamais été dessiné.
+
+Constat de départ, vérifié : `git grep -E 'setStyleSheet|QPalette|QIcon|QSvg' -- linux/src` ne
+renvoyait **rien**, aucun `.qss` ni ressource, et les boutons d'en-tête étaient les caractères
+`│ ─ ×` en gras 15pt. Le chrome prenait donc Breeze/Adwaita brut, sans structure ni signal de focus.
+
+Direction retenue : **suivre le thème système**, conformément au tableau de décisions de
+`PLAN_LINUX.md`. `ui/Theme` dérive tout de la `QPalette` et Termix ne fixe aucune couleur. Ce type
+n'a pas de jumeau Swift, et c'est normal : il joue le rôle que SwiftUI remplit tout seul avec ses
+couleurs sémantiques (`Color(nsColor: .separatorColor)` et compagnie).
+
+Décisions prises en chemin, toutes vérifiées à l'écran :
+
+- **Le pane actif reprend `Highlight`/`HighlightedText`.** Deux teintes plus douces ont été essayées
+  avant (accent mélangé à 16 %, puis à 35 %) : en thème clair le pane actif paraissait plus *pâle*
+  que l'inactif, soit exactement l'inverse du message. `Highlight` est la seule paire dont le thème
+  garantit le contraste, et c'est précisément ce qu'elle veut dire.
+- **Les coins arrondis des panes sautent.** `PaneWidget` dessinait un `drawRoundedRect` de rayon 6,
+  mais Qt ne sait pas clipper des enfants sur un rectangle arrondi sans `setMask` (crénelé) : le
+  terminal, qui peint son propre fond noir carré, débordait aux quatre coins. Bordure droite,
+  1 px, propre en HiDPI.
+- **Le séparateur reste invisible au repos.** Les bordures de panes délimitent déjà ; un trait de
+  plus dans la gouttière en ferait trois côte à côte. L'affordance au repos, c'est le curseur de
+  redimensionnement ; au survol, une pastille de 3 px en accent.
+- **`GridWidget` peint un fond creusé.** Sans lui la gouttière de 8 px laissait passer la couleur de
+  fenêtre — une grille de traits blancs entre des terminaux noirs, en thème clair.
+- **Les icônes sont dessinées au `QPainter`** (`ui/IconButton`) plutôt que posées en ressource :
+  rien à embarquer, et le trait suit la palette et l'échelle de l'écran. Le thème fournit les
+  couleurs (`Theme::IconColors`), le bouton ne fait que peindre.
+- **Les tailles de police se dérivent de celle de l'application**, jamais fixées en points : c'est
+  ce qui fait suivre l'échelle de texte du bureau.
+
+Reste volontairement de côté : en thème **clair**, le chrome clair contre un terminal noir tranche
+toujours. C'est la conséquence assumée de « suivre le thème système » ; le vrai remède est le bloc
+`terminal` de `preferences.json` (L5), qui donnera ses couleurs au terminal.
+
+### 2026-08-27 — Fermer un pane plantait, découvert en testant le design
+
+Segfault reproductible au premier essai : scinder deux fois, fermer. `GridController::close` appelle
+`sessions_.discard()`, qui détruit la `TerminalSession` et donc son `TerminalWidget`, **avant**
+d'émettre `layoutChanged` ; `GridWidget::rebuildPanes` détruit alors le `PaneWidget` orphelin, dont
+le destructeur faisait `setParent(nullptr)` sur un widget déjà mort.
+
+Le destructeur se gardait du cas inverse — la session survit au pane, cf. l'entrée du 2026-08-06 —
+mais pas de celui-là. `QPointer` couvre les deux d'un coup : le pointeur s'annule seul à la
+destruction du `QObject` visé, et le `if (terminalWidget_)` déjà présent suffit alors.
+`displayedSession_` passe en `QPointer` pour la même raison. Vérifié sur 8 cycles.
+
+### 2026-08-27 — Faire tourner l'app Linux sur le Mac, pour la recette visuelle
+
+À ce stade L2 la cible ne dépend que de `Qt6::Widgets` — pas encore de QtDBus — `Pty.cpp` porte déjà
+son `#if defined(__linux__)` et `ProcessDirectory` échoue silencieusement hors `/proc`. Donc
+`brew install qt` puis `cmake --preset debug -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt` suffit à
+compiler et lancer l'application sur macOS, ce qui rend la recette visuelle possible sans machine
+Linux. Le rendu diffère (style Fusion contre Breeze), la structure non.
+
+Deux pièges pour qui refait la manœuvre :
+
+- **`QKeySequence("Ctrl+Shift+D")` devient ⌘⇧D sur macOS**, Qt traduisant `Ctrl` en Command. Tester
+  les raccourcis « Ctrl+Maj » depuis un Mac demande `command down`, pas `control down` — sinon les
+  touches partent au shell, ce qui ressemble à un raccourci mort.
+- L'avertissement du 2026-08-06 sur `System Events` tient toujours, mais se précise : `keystroke`
+  **ciblé sur le processus** (`tell (first process whose unix id is …)`) s'est révélé fiable, alors
+  que `click at {x, y}` en coordonnées globales n'a jamais atteint la fenêtre sur un écran secondaire.
