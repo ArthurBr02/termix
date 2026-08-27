@@ -231,14 +231,18 @@ considérer L2 clos.
 
 ## L3 — Hôtes SSH et canal de contrôle
 
-- [ ] `HostStore` + éditeur de fiche
-- [ ] `ControlSocket` (`~/.termix/cm/`, `0700`, repli `/tmp`, limite `sun_path` 108)
-- [ ] `ControlChannel` : `probe`, `run`, `write`
-- [ ] `ProcessDirectory` par `/proc/<pid>/cwd`
+- [~] `HostStore` fait (magasin, catégories, rebonds, `target()`, snapshot/adopt, 6 tests jumeaux) ;
+      **éditeur de fiche à faire**
+- [x] `ControlSocket` (`~/.termix/cm/`, `0700` vérifié à chaque usage, repli `/tmp`, limite
+      `sun_path` 108) — 10 cas jumeaux de `ControlSocketTests.swift`
+- [x] `ControlChannel` : `probe`, `run`, `write`, `disconnect` — sur `ProcessRunner`/`QProcess`,
+      4 cas jumeaux qui lancent un vrai `ssh` sans jamais toucher au réseau
+- [x] Dette L2→L3 : `TermixHost::forwardAgent` et `SSHCommandBuilder::requiresFreshControlMaster`
+- [x] `ProcessDirectory` par `/proc/<pid>/cwd` *(porté dès L0)*
 - [ ] Détection de sortie, backoff, `cd` vers le dernier cwd connu
 - [ ] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux
 - [ ] Intégration shell, marquage production
-- [ ] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
+- [x] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
       `clearCategory()`, saisie normalisée à l'entrée du magasin (une catégorie d'espaces n'existe
       jamais)
 - [ ] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`), sous-menu du menu contextuel,
@@ -739,3 +743,65 @@ Deux pièges pour qui refait la manœuvre :
 - L'avertissement du 2026-08-06 sur `System Events` tient toujours, mais se précise : `keystroke`
   **ciblé sur le processus** (`tell (first process whose unix id is …)`) s'est révélé fiable, alors
   que `click at {x, y}` en coordonnées globales n'a jamais atteint la fenêtre sur un écran secondaire.
+
+### 2026-08-27 — `termix_services` : le Qt qui n'est pas de l'interface
+
+`ProcessRunner` et `ControlChannel` ont des suites jumelles côté macOS, mais ils ont besoin de
+`QProcess` — or `termix_tests` ne liait que `termix_core`, resté volontairement sans Qt depuis L0.
+Trois issues étaient possibles : renoncer aux suites jumelles (donc à la règle 7 pour tout ce qui
+touche à un processus, et il y en aura encore en L4 et L5), apprendre Qt à `termix_core` (donc
+perdre la garantie que les types purs de la règle 6 n'y touchent pas), ou séparer.
+
+Retenu : une cible intermédiaire **`termix_services`**, qui lie `termix_core` et `Qt6::Core` et
+que `termix_app` comme `termix_tests` consomment. Le découpage rend la règle 6 *structurelle* au
+lieu d'être une consigne : un type pur qui inclurait Qt ne compilerait plus dans `termix_core`.
+`termix_services` n'existe que sous `TERMIX_BUILD_APP`, et `tests/CMakeLists.txt` bascule alors sur
+lui — il tire `termix_core` derrière lui, le relier aux deux ferait doublon au lien.
+
+### 2026-08-27 — `HostStore` sans Qt, et `save` qui rend un booléen
+
+Deux écarts par rapport à `HostStore.swift`, tous deux forcés par la même contrainte.
+
+`HostStore` est une classe C++ ordinaire, pas un `QObject`, contrairement à `LayoutStore` et
+`WorkspaceStore`. Ce n'est pas une incohérence gratuite : ces deux-là n'ont pas de suite jumelle
+côté macOS, `HostStore` si. Il doit donc vivre dans `termix_core`. La notification de changement
+passe par un `std::function<void()>`, ce que `@Observable` fait implicitement en Swift.
+
+`save` rend un `bool` — « le maître de multiplexage doit être renouvelé » — là où la version macOS
+envoie elle-même le `-O exit`. Sans acteur à attendre, et le magasin n'ouvrant aucun processus,
+c'est la couche applicative qui agira. Écarté : un signal Qt, qui aurait ramené `QObject` et donc
+le problème de départ.
+
+**Écart connu, à traiter plus tard** : le tri se fait sur `std::string::operator<`, là où macOS
+emploie `localizedStandardCompare` — donc « srv10 » avant « srv2 », et les capitales avant les
+minuscules. `LayoutStore` et `WorkspaceStore` ont déjà ce défaut depuis L2. À corriger d'un coup,
+avec un comparateur naturel partagé, plutôt que trois fois.
+
+### 2026-08-27 — `ProcessRunner` : `QProcess` dispense des fichiers de travail
+
+La version macOS passe par des fichiers temporaires plutôt que par des `Pipe`, parce qu'un tampon de
+tube plein suspend le fils pendant qu'on attend sa mort. `QProcess` vide les tubes au fil de l'eau
+depuis la boucle d'événements : le problème ne se pose pas, et l'erreur `scratchFileUnavailable`
+n'a pas de jumelle ici. Le cas est quand même éprouvé (« Une grosse sortie ne bloque pas
+l'exécution », 1,1 Mo par tubes) — c'est la régression qu'on ne veut pas réintroduire un jour en
+changeant de mécanisme.
+
+Le canal d'écriture est fermé **systématiquement**, entrée fournie ou non : sans quoi un `cat` sans
+entrée hériterait de celle de l'application et attendrait indéfiniment.
+
+Les suites Qt ont besoin d'une boucle d'événements que Catch2 ne fournit pas : un `QCoreApplication`
+statique par exécutable de test, et un `QEventLoop` par appel qui joue le rôle du `await` des tests
+Swift, avec un garde-fou de 30 s pour qu'un rappel jamais émis fasse échouer le test au lieu de
+suspendre la suite.
+
+### 2026-08-27 — `ControlChannelRunner.cpp`, et pourquoi le nom diverge
+
+Le type pur `ControlEndpoint` occupe `ControlChannel.hpp` depuis L0 — le scinder aurait fait bouger
+un en-tête que tout le monde inclut. L'acteur atterrit donc dans `ControlChannelRunner.hpp/.cpp`.
+C'est la seule entorse à la règle « les noms de fichiers reprennent ceux de `macos/Termix/` », et
+elle est locale.
+
+Les rappels ne capturent **que l'endpoint**, jamais `this` : un `ControlChannel` détruit pendant
+qu'un `ssh` tourne encore ne doit pas laisser un pointeur pendant derrière lui. C'est ce qui permet
+au chaînage `run` → (code 255) → `probe` → « indisponible » de rester sûr sans compter sur la durée
+de vie de l'appelant.

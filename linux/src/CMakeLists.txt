@@ -54,6 +54,18 @@ if(TERMIX_BUILD_APP)
 
     set(CMAKE_AUTOMOC ON)
 
+    # Le Qt qui n'est pas de l'interface : processus, canal de contrôle, veille. Cible à part pour
+    # que `termix_tests` l'atteigne — `termix_core` ne doit pas apprendre Qt pour autant, et une
+    # bibliothèque intermédiaire fait respecter la règle mieux qu'un commentaire.
+    add_library(termix_services
+        ssh/ControlChannelRunner.cpp
+        support/ProcessRunner.cpp
+    )
+    target_link_libraries(termix_services PUBLIC termix_core Qt6::Core)
+    target_compile_options(termix_services PRIVATE
+        $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
+    )
+
     add_executable(termix_app
         app/GridController.cpp
         app/GridDividerWidget.cpp
@@ -75,7 +87,8 @@ if(TERMIX_BUILD_APP)
     )
     set_target_properties(termix_app PROPERTIES OUTPUT_NAME termix)
 
-    target_link_libraries(termix_app PRIVATE termix_core vterm Qt6::Widgets)
+    # `termix_services` tire `termix_core` derrière lui : le relier ici aussi ferait doublon.
+    target_link_libraries(termix_app PRIVATE termix_services vterm Qt6::Widgets)
     target_compile_definitions(termix_app PRIVATE TERMIX_VERSION="${PROJECT_VERSION}")
     target_compile_options(termix_app PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
