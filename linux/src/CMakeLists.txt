@@ -19,6 +19,8 @@ add_library(termix_core
     snippets/Snippet.cpp
     snippets/SnippetTemplate.cpp
     ssh/ControlChannel.cpp
+    ssh/ControlSocket.cpp
+    ssh/HostStore.cpp
     ssh/SSHCommandBuilder.cpp
     ssh/ShellIntegration.cpp
     ssh/TermixHost.cpp

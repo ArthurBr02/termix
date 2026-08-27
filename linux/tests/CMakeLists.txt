@@ -10,11 +10,13 @@ FetchContent_MakeAvailable(Catch2)
 # implémentations (règle 7 du CLAUDE.md racine).
 add_executable(termix_tests
     ConfigArchiveTests.cpp
+    ControlSocketTests.cpp
     CronExpressionTests.cpp
     CrontabDocumentTests.cpp
     DangerGuardTests.cpp
     GridEngineTests.cpp
     GridGeometryTests.cpp
+    HostStoreTests.cpp
     Iso8601Tests.cpp
     JsonStoreTests.cpp
     Osc7ParserTests.cpp
