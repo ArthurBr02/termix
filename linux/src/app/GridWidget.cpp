@@ -1,7 +1,9 @@
 #include "app/GridWidget.hpp"
 
 #include "app/GridMetrics.hpp"
+#include "ui/Theme.hpp"
 
+#include <QPainter>
 #include <QResizeEvent>
 
 #include <cmath>
@@ -18,6 +20,11 @@ GridWidget::GridWidget(GridController* controller, QWidget* parent) : QWidget(pa
 void GridWidget::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     relayout();
+}
+
+void GridWidget::paintEvent(QPaintEvent*) {
+    QPainter painter(this);
+    painter.fillRect(rect(), Theme::gridBackground(palette()));
 }
 
 QRect GridWidget::frameOf(const GridCell& cell) const {

@@ -1,9 +1,13 @@
 #include "app/MainWindow.hpp"
 
 #include "app/LayoutThumbnail.hpp"
+#include "ui/IconButton.hpp"
+#include "ui/Theme.hpp"
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -15,7 +19,6 @@
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QTabBar>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -36,20 +39,26 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     auto* tabRow = new QWidget(central);
     auto* tabRowLayout = new QHBoxLayout(tabRow);
-    tabRowLayout->setContentsMargins(0, 0, 0, 0);
-    tabRowLayout->setSpacing(0);
+    tabRowLayout->setContentsMargins(4, 3, 4, 3);
+    tabRowLayout->setSpacing(4);
 
     tabBar_ = new QTabBar(tabRow);
     tabBar_->setTabsClosable(true);
     tabBar_->setExpanding(false);
-    tabRowLayout->addWidget(tabBar_, 1);
+    tabBar_->setDrawBase(false);  // le filet sous la rangée est le nôtre, pas celui du style
+    tabRowLayout->addWidget(tabBar_);
 
-    auto* newTabButton = new QToolButton(tabRow);
-    newTabButton->setText("+");
-    newTabButton->setToolTip("Nouvel onglet (Ctrl+Maj+N)");
-    tabRowLayout->addWidget(newTabButton);
+    auto* newTabButton = new IconButton(IconButton::Glyph::Add, "Nouvel onglet (Ctrl+Maj+N)", tabRow);
+    tabRowLayout->addWidget(newTabButton, 0, Qt::AlignVCenter);
+    tabRowLayout->addStretch(1);
 
     layout->addWidget(tabRow);
+
+    tabRowSeparator_ = new QFrame(central);
+    tabRowSeparator_->setFixedHeight(1);
+    tabRowSeparator_->setAutoFillBackground(true);
+    layout->addWidget(tabRowSeparator_);
+    applyPalette();
 
     stack_ = new QStackedWidget(central);
     layout->addWidget(stack_, 1);
@@ -58,7 +67,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     connect(tabBar_, &QTabBar::currentChanged, stack_, &QStackedWidget::setCurrentIndex);
     connect(tabBar_, &QTabBar::tabCloseRequested, this, &MainWindow::closeTab);
-    connect(newTabButton, &QToolButton::clicked, this, [this] { newTab(); });
+    connect(newTabButton, &IconButton::clicked, this, [this] { newTab(); });
 
     setupShortcuts();
     setupMenu();
@@ -73,6 +82,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
 MainWindow::~MainWindow() {
     for (auto& tab : tabs_) tab.controller->shutdown();
+}
+
+void MainWindow::applyPalette() {
+    QPalette separatorPalette = tabRowSeparator_->palette();
+    separatorPalette.setColor(QPalette::Window, Theme::separator(palette()));
+    tabRowSeparator_->setPalette(separatorPalette);
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && tabRowSeparator_) applyPalette();
 }
 
 int MainWindow::currentIndex() const { return tabBar_->currentIndex(); }

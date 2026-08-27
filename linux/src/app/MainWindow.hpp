@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+class QFrame;
 class QTabBar;
 class QStackedWidget;
 
@@ -27,6 +28,9 @@ class MainWindow : public QMainWindow {
 public:
     MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
     struct Tab {
@@ -49,10 +53,12 @@ private:
     void showOpenLayoutDialog();
     void showOpenWorkspaceDialog();
     void setupMenu();
+    void applyPalette();
 
     LayoutStore layoutStore_;
     WorkspaceStore workspaceStore_;
     QTabBar* tabBar_;
+    QFrame* tabRowSeparator_ = nullptr;
     QStackedWidget* stack_;
     std::vector<Tab> tabs_;
 };

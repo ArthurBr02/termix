@@ -68,6 +68,8 @@ if(TERMIX_BUILD_APP)
         terminal/TerminalSession.cpp
         terminal/TerminalWidget.cpp
         terminal/VTermBridge.cpp
+        ui/IconButton.cpp
+        ui/Theme.cpp
     )
     set_target_properties(termix_app PROPERTIES OUTPUT_NAME termix)
 

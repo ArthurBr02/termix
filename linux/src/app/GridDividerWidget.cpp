@@ -1,6 +1,7 @@
 #include "app/GridDividerWidget.hpp"
 
 #include "app/GridMetrics.hpp"
+#include "ui/Theme.hpp"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -37,14 +38,23 @@ void GridDividerWidget::updateGeometry(QSize containerSize) {
 }
 
 void GridDividerWidget::paintEvent(QPaintEvent*) {
+    // Rien au repos : les bordures des panes délimitent déjà, un trait de plus dans la gouttière
+    // ferait trois lignes côte à côte. L'affordance au repos, c'est le curseur de redimensionnement.
     if (!hovering_ && !baseline_) return;
+
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    QColor accent(10, 132, 255, baseline_ ? 160 : 110);
+
+    QColor accent = Theme::accent(palette());
+    accent.setAlpha(baseline_ ? 200 : 120);
     painter.setPen(Qt::NoPen);
     painter.setBrush(accent);
-    const int radius = std::min(width(), height()) / 2;
-    painter.drawRoundedRect(rect(), radius, radius);
+
+    constexpr qreal thickness = 3;
+    const bool vertical = divider_.axis == GridAxis::Columns;
+    const QRectF pill = vertical ? QRectF((width() - thickness) / 2.0, 0, thickness, height())
+                                 : QRectF(0, (height() - thickness) / 2.0, width(), thickness);
+    painter.drawRoundedRect(pill, thickness / 2.0, thickness / 2.0);
 }
 
 void GridDividerWidget::enterEvent(QEnterEvent*) {

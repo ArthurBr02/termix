@@ -5,11 +5,14 @@
 
 #include <QWidget>
 
+#include <vector>
+
 class QLabel;
 class QVBoxLayout;
 
 namespace termix {
 
+class IconButton;
 class TerminalWidget;
 
 /// Un pane : son en-tête et son terminal, ou un lanceur si la cellule a été vidée.
@@ -33,6 +36,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -45,6 +49,7 @@ private:
     QWidget* header_ = nullptr;
     QLabel* titleLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
+    std::vector<IconButton*> headerButtons_;
 
     QWidget* contentContainer_ = nullptr;
     QVBoxLayout* contentLayout_ = nullptr;

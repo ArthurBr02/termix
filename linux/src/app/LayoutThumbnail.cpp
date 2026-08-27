@@ -1,5 +1,7 @@
 #include "app/LayoutThumbnail.hpp"
 
+#include "ui/Theme.hpp"
+
 #include <QPainter>
 
 namespace termix {
@@ -28,9 +30,9 @@ void LayoutThumbnail::paintEvent(QPaintEvent*) {
             std::max(0.0, fraction.height * size.height() - lineWidth)
         );
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(128, 128, 128, 56));
+        painter.setBrush(Theme::mix(palette().color(QPalette::Window), palette().color(QPalette::WindowText), 0.13));
         painter.drawRoundedRect(rect, cornerRadius, cornerRadius);
-        painter.setPen(QPen(QColor(128, 128, 128, 140), lineWidth));
+        painter.setPen(QPen(Theme::separator(palette()), lineWidth));
         painter.setBrush(Qt::NoBrush);
         painter.drawRoundedRect(rect, cornerRadius, cornerRadius);
     }

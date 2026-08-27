@@ -1,6 +1,8 @@
 #include "app/PaneWidget.hpp"
 
 #include "terminal/TerminalWidget.hpp"
+#include "ui/IconButton.hpp"
+#include "ui/Theme.hpp"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -12,22 +14,6 @@
 
 namespace termix {
 
-namespace {
-
-QPushButton* headerButton(const QString& text, const QString& tooltip) {
-    auto* button = new QPushButton(text);
-    button->setToolTip(tooltip);
-    button->setFlat(true);
-    button->setFixedSize(28, 28);
-    QFont font = button->font();
-    font.setPointSize(15);
-    font.setBold(true);
-    button->setFont(font);
-    return button;
-}
-
-}  // namespace
-
 PaneWidget::PaneWidget(GridController* controller, Uuid cellID, QWidget* parent)
     : QWidget(parent), controller_(controller), cellID_(std::move(cellID)) {
     auto* outer = new QVBoxLayout(this);
@@ -35,35 +21,40 @@ PaneWidget::PaneWidget(GridController* controller, Uuid cellID, QWidget* parent)
     outer->setSpacing(0);
 
     header_ = new QWidget(this);
-    header_->setFixedHeight(34);
+    header_->setFixedHeight(Theme::headerHeight);
     header_->installEventFilter(this);
     auto* headerLayout = new QHBoxLayout(header_);
-    headerLayout->setContentsMargins(10, 0, 6, 0);
-    headerLayout->setSpacing(6);
+    headerLayout->setContentsMargins(10, 0, 4, 0);
+    headerLayout->setSpacing(2);
 
     titleLabel_ = new QLabel(header_);
-    QFont titleFont = titleLabel_->font();
-    titleFont.setPointSize(12);
-    titleLabel_->setFont(titleFont);
+    titleLabel_->setFont(Theme::titleFont(font()));
     headerLayout->addWidget(titleLabel_, 1);
 
     stateLabel_ = new QLabel(header_);
-    QFont stateFont = stateLabel_->font();
-    stateFont.setPointSize(11);
-    stateLabel_->setFont(stateFont);
+    stateLabel_->setFont(Theme::stateFont(font()));
     headerLayout->addWidget(stateLabel_);
+    headerLayout->addSpacing(4);
 
-    auto* splitVertical = headerButton("│", "Scinder verticalement — un nouveau pane à droite (Ctrl+Maj+D)");
-    connect(splitVertical, &QPushButton::clicked, this, [this] { controller_->split(cellID_, GridAxis::Columns); });
+    auto* splitVertical = new IconButton(
+        IconButton::Glyph::SplitVertical, "Scinder verticalement — un nouveau pane à droite (Ctrl+Maj+D)", header_
+    );
+    connect(splitVertical, &IconButton::clicked, this, [this] { controller_->split(cellID_, GridAxis::Columns); });
     headerLayout->addWidget(splitVertical);
+    headerButtons_.push_back(splitVertical);
 
-    auto* splitHorizontal = headerButton("─", "Scinder horizontalement — un nouveau pane en dessous (Ctrl+Maj+Alt+D)");
-    connect(splitHorizontal, &QPushButton::clicked, this, [this] { controller_->split(cellID_, GridAxis::Rows); });
+    auto* splitHorizontal = new IconButton(
+        IconButton::Glyph::SplitHorizontal, "Scinder horizontalement — un nouveau pane en dessous (Ctrl+Maj+Alt+D)",
+        header_
+    );
+    connect(splitHorizontal, &IconButton::clicked, this, [this] { controller_->split(cellID_, GridAxis::Rows); });
     headerLayout->addWidget(splitHorizontal);
+    headerButtons_.push_back(splitHorizontal);
 
-    auto* close = headerButton("×", "Fermer le pane et couper sa session (Ctrl+Maj+W)");
-    connect(close, &QPushButton::clicked, this, [this] { controller_->close(cellID_); });
+    auto* close = new IconButton(IconButton::Glyph::Close, "Fermer le pane et couper sa session (Ctrl+Maj+W)", header_);
+    connect(close, &IconButton::clicked, this, [this] { controller_->close(cellID_); });
     headerLayout->addWidget(close);
+    headerButtons_.push_back(close);
 
     outer->addWidget(header_);
 
@@ -111,7 +102,7 @@ void PaneWidget::rebuildContent() {
     auto* launcherLayout = new QVBoxLayout(launcher_);
     launcherLayout->addStretch();
     auto* button = new QPushButton("Nouveau shell local", launcher_);
-    button->setFixedWidth(160);
+    button->setFixedWidth(180);
     connect(button, &QPushButton::clicked, this, [this] {
         controller_->startShell(cellID_);
         controller_->focus(cellID_);
@@ -141,6 +132,18 @@ void PaneWidget::updateHeader() {
         titleLabel_->setToolTip({});
         stateLabel_->setText({});
     }
+
+    const auto colors = Theme::headerColors(palette(), controller_->focusedCell() == cellID_);
+
+    QPalette titlePalette = titleLabel_->palette();
+    titlePalette.setColor(QPalette::WindowText, colors.text);
+    titleLabel_->setPalette(titlePalette);
+
+    QPalette statePalette = stateLabel_->palette();
+    statePalette.setColor(QPalette::WindowText, colors.mutedText);
+    stateLabel_->setPalette(statePalette);
+
+    for (auto* button : headerButtons_) button->setColors(colors.icons);
 }
 
 void PaneWidget::refresh() {
@@ -156,13 +159,28 @@ bool PaneWidget::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
+void PaneWidget::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) refresh();
+}
+
 void PaneWidget::paintEvent(QPaintEvent* event) {
     QWidget::paintEvent(event);
     QPainter painter(this);
     const bool focused = controller_->focusedCell() == cellID_;
-    QColor border = focused ? QColor(10, 132, 255) : QColor(90, 90, 90);
-    painter.setPen(QPen(border, focused ? 2 : 1));
-    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 6, 6);
+
+    // L'en-tête est peint ici plutôt que par `header_` lui-même : ses enfants sont transparents,
+    // et ça garde le fond, le filet et la bordure dans une seule passe cohérente.
+    painter.fillRect(header_->geometry(), Theme::headerColors(palette(), focused).background);
+
+    const QColor separator = Theme::separator(palette());
+    const int headerBottom = header_->geometry().bottom();
+    painter.setPen(QPen(separator, 1));
+    painter.drawLine(header_->geometry().left(), headerBottom, header_->geometry().right(), headerBottom);
+
+    painter.setPen(QPen(Theme::paneBorder(palette(), focused), 1));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
 
 }  // namespace termix
