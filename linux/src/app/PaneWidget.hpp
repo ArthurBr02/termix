@@ -3,6 +3,7 @@
 #include "app/GridController.hpp"
 #include "support/Uuid.hpp"
 
+#include <QPointer>
 #include <QWidget>
 
 #include <vector>
@@ -54,8 +55,10 @@ private:
     QWidget* contentContainer_ = nullptr;
     QVBoxLayout* contentLayout_ = nullptr;
     QWidget* launcher_ = nullptr;
-    TerminalWidget* terminalWidget_ = nullptr;  // emprunté à la session, jamais possédé ici
-    TerminalSession* displayedSession_ = nullptr;
+    // `QPointer` et non un pointeur nu : la session peut mourir avant le pane (fermeture d'une
+    // cellule), et le pointeur doit alors s'annuler seul plutôt que pendre.
+    QPointer<TerminalWidget> terminalWidget_;
+    QPointer<TerminalSession> displayedSession_;
 };
 
 }  // namespace termix
