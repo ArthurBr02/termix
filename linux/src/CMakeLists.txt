@@ -85,7 +85,10 @@ if(TERMIX_BUILD_APP)
         terminal/TerminalWidget.cpp
         terminal/VTermBridge.cpp
         ui/HostEditor.cpp
+        ui/HostMenu.cpp
         ui/IconButton.cpp
+        ui/PreferencesDialog.cpp
+        ui/ShellIntegrationDialog.cpp
         ui/SidebarWidget.cpp
         ui/Theme.cpp
     )

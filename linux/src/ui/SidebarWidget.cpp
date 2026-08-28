@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QShortcut>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -169,13 +170,17 @@ void SidebarWidget::removeHost(const Uuid& hostID) {
     const auto* host = store_.find(hostID);
     if (!host) return;
 
-    const auto answer = QMessageBox::question(
-        this, "Supprimer l'hôte",
+    QMessageBox confirmation(this);
+    confirmation.setWindowTitle("Supprimer l'hôte");
+    confirmation.setText(
         QString("Supprimer « %1 » ? Les sessions ouvertes vers cet hôte ne sont pas coupées.")
-            .arg(QString::fromStdString(host->name)),
-        QMessageBox::Cancel | QMessageBox::Yes, QMessageBox::Cancel
+            .arg(QString::fromStdString(host->name))
     );
-    if (answer != QMessageBox::Yes) return;
+    auto* cancel = confirmation.addButton("Annuler", QMessageBox::RejectRole);
+    auto* remove = confirmation.addButton("Supprimer", QMessageBox::DestructiveRole);
+    confirmation.setDefaultButton(cancel);
+    confirmation.exec();
+    if (confirmation.clickedButton() != remove) return;
 
     store_.remove(hostID);
     rebuild();

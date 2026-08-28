@@ -138,7 +138,8 @@ HostEditor::HostEditor(const HostStore& store, std::optional<TermixHost> existin
     outer->addSpacing(4);
     outer->addWidget(caption("Enregistré dans hosts.json. Votre ~/.ssh/config n'est ni lu ni modifié.", this));
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+    auto* buttons = new QDialogButtonBox(this);
+    buttons->addButton("Annuler", QDialogButtonBox::RejectRole);
     submitButton_ = buttons->addButton(existing_ ? "Enregistrer" : "Créer", QDialogButtonBox::AcceptRole);
     submitButton_->setDefault(true);
     outer->addWidget(buttons);

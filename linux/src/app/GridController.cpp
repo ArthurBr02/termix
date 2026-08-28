@@ -53,15 +53,37 @@ void GridController::startShell(const Uuid& cellID, std::optional<QString> direc
     start(PaneKind::localShell(), cellID, std::move(directory));
 }
 
-void GridController::setHostResolver(HostResolver resolver) { hostResolver_ = std::move(resolver); }
-
-void GridController::setProductionCheck(ProductionCheck check) { productionCheck_ = std::move(check); }
-
 bool GridController::isProductionPane(const Uuid& cellID) const {
-    if (!productionCheck_) return false;
+    if (!hostStore_) return false;
     const auto* session = sessions_.session(cellID);
     if (!session || !session->kind().target()) return false;
-    return productionCheck_(session->kind().target()->hostID);
+    const auto* host = hostStore_->find(session->kind().target()->hostID);
+    return host && host->isProduction;
+}
+
+std::optional<Uuid> GridController::orphanHostID(const Uuid& cellID) const {
+    const auto it = orphans_.find(cellID);
+    if (it == orphans_.end()) return std::nullopt;
+    return it->second.content.hostID();
+}
+
+void GridController::connectHost(const Uuid& cellID, const Uuid& hostID) {
+    if (!hostStore_) return;
+    auto target = hostStore_->target(hostID);
+    if (!target.ok()) {
+        notices_.post(QString::fromStdString(target.error().message()), PaneNotices::Kind::Error, cellID);
+        return;
+    }
+    startSSH(cellID, target.value());
+    hostStore_->markConnected(hostID);
+}
+
+void GridController::reassignOrphan(const Uuid& cellID, const Uuid& hostID) { connectHost(cellID, hostID); }
+
+void GridController::abandonOrphan(const Uuid& cellID) {
+    orphans_.erase(cellID);
+    startShell(cellID);
+    focus(cellID);
 }
 
 void GridController::startSSH(const Uuid& cellID, SSHTarget target) {
@@ -217,7 +239,12 @@ void GridController::restore(const PaneSpec& spec, const Uuid& cellID) {
         start(PaneKind::localShell(), cellID, spec.workingDirectory ? std::make_optional(QString::fromStdString(*spec.workingDirectory)) : std::nullopt);
     } else {
         const auto& hostID = spec.content.hostID();
-        auto target = hostID && hostResolver_ ? hostResolver_(*hostID, spec.workingDirectory) : std::nullopt;
+        std::optional<SSHTarget> target;
+        if (hostID && hostStore_) {
+            if (auto resolved = hostStore_->target(*hostID, spec.workingDirectory); resolved.ok()) {
+                target = resolved.value();
+            }
+        }
         if (!target) {
             // L'hôte a disparu du magasin, ou sa fiche ne produit plus de ligne de commande valide.
             orphans_[cellID] = spec;
@@ -345,9 +372,9 @@ void GridController::reconnectNow(const Uuid& cellID) {
     // donc pas d'atterrir dans une invite de mot de passe.
     std::optional<std::vector<std::string>> arguments;
     const auto& directory = session->reportedDirectory();
-    if (directory && hostResolver_) {
-        if (auto resumed = hostResolver_(target.hostID, directory->path)) {
-            arguments = resumed->arguments;
+    if (directory && hostStore_) {
+        if (auto resumed = hostStore_->target(target.hostID, directory->path); resumed.ok()) {
+            arguments = resumed.value().arguments;
             notices_.post(
                 "Reconnexion à " + name + ", retour dans " + QString::fromStdString(directory->path) + "…",
                 PaneNotices::Kind::Info, cellID

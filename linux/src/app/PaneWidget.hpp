@@ -8,6 +8,7 @@
 
 #include <vector>
 
+class QHBoxLayout;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -42,9 +43,15 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    enum class HostAction { Connect, Reassign };
+
     void rebuildContent();
     void updateHeader();
     void updateNotice();
+    [[nodiscard]] QWidget* buildLauncher();
+    [[nodiscard]] QWidget* buildOrphan();
+    [[nodiscard]] QPushButton* hostMenuButton(const QString& text, QWidget* parent, HostAction action);
+    [[nodiscard]] static QHBoxLayout* centered(QWidget* widget);
 
     GridController* controller_;
     Uuid cellID_;

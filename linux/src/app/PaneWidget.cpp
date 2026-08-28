@@ -1,6 +1,7 @@
 #include "app/PaneWidget.hpp"
 
 #include "terminal/TerminalWidget.hpp"
+#include "ui/HostMenu.hpp"
 #include "ui/IconButton.hpp"
 #include "ui/Theme.hpp"
 
@@ -9,6 +10,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QMenu>
 #include <QPushButton>
 
 #include <algorithm>
@@ -125,22 +127,94 @@ void PaneWidget::rebuildContent() {
         return;
     }
 
-    launcher_ = new QWidget(contentContainer_);
-    auto* launcherLayout = new QVBoxLayout(launcher_);
-    launcherLayout->addStretch();
-    auto* button = new QPushButton("Nouveau shell local", launcher_);
+    launcher_ = controller_->isOrphan(cellID_) ? buildOrphan() : buildLauncher();
+    contentLayout_->addWidget(launcher_);
+}
+
+QPushButton* PaneWidget::hostMenuButton(const QString& text, QWidget* parent, HostAction action) {
+    auto* button = new QPushButton(text, parent);
     button->setFixedWidth(180);
-    connect(button, &QPushButton::clicked, this, [this] {
+    connect(button, &QPushButton::clicked, this, [this, button, action] {
+        auto* store = controller_->hostStore();
+        if (!store) return;
+        QMenu menu(button);
+        HostMenu::fill(menu, *store, [this, action](const Uuid& hostID) {
+            switch (action) {
+                case HostAction::Connect: controller_->connectHost(cellID_, hostID); break;
+                case HostAction::Reassign: controller_->reassignOrphan(cellID_, hostID); break;
+            }
+        });
+        if (menu.isEmpty()) return;
+        menu.exec(button->mapToGlobal(QPoint(0, button->height())));
+    });
+    return button;
+}
+
+QWidget* PaneWidget::buildLauncher() {
+    auto* launcher = new QWidget(contentContainer_);
+    auto* layout = new QVBoxLayout(launcher);
+    layout->addStretch();
+
+    auto* shell = new QPushButton("Nouveau shell local", launcher);
+    shell->setFixedWidth(180);
+    connect(shell, &QPushButton::clicked, this, [this] {
         controller_->startShell(cellID_);
         controller_->focus(cellID_);
     });
-    auto* buttonRow = new QHBoxLayout;
-    buttonRow->addStretch();
-    buttonRow->addWidget(button);
-    buttonRow->addStretch();
-    launcherLayout->addLayout(buttonRow);
-    launcherLayout->addStretch();
-    contentLayout_->addWidget(launcher_);
+    layout->addLayout(centered(shell));
+
+    if (const auto* store = controller_->hostStore(); store && !store->hosts().empty()) {
+        layout->addSpacing(6);
+        layout->addLayout(centered(hostMenuButton("Se connecter à…", launcher, HostAction::Connect)));
+    }
+
+    layout->addStretch();
+    return launcher;
+}
+
+QWidget* PaneWidget::buildOrphan() {
+    // Ni crash, ni suppression silencieuse, ni repli discret sur un shell local : on dit ce qui
+    // manque et on laisse choisir.
+    auto* orphan = new QWidget(contentContainer_);
+    auto* layout = new QVBoxLayout(orphan);
+    layout->addStretch();
+
+    auto* title = new QLabel("Hôte introuvable", orphan);
+    title->setAlignment(Qt::AlignCenter);
+    QFont titleFont = title->font();
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    layout->addWidget(title);
+
+    auto* explanation = new QLabel("Ce pane pointait sur un hôte qui n'existe plus.", orphan);
+    explanation->setAlignment(Qt::AlignCenter);
+    explanation->setFont(Theme::captionFont(font()));
+    QPalette explanationPalette = explanation->palette();
+    explanationPalette.setColor(QPalette::WindowText, Theme::captionText(palette()));
+    explanation->setPalette(explanationPalette);
+    layout->addWidget(explanation);
+    layout->addSpacing(10);
+
+    if (const auto* store = controller_->hostStore(); store && !store->hosts().empty()) {
+        layout->addLayout(centered(hostMenuButton("Réassigner à…", orphan, HostAction::Reassign)));
+        layout->addSpacing(6);
+    }
+
+    auto* shell = new QPushButton("Shell local", orphan);
+    shell->setFixedWidth(180);
+    connect(shell, &QPushButton::clicked, this, [this] { controller_->abandonOrphan(cellID_); });
+    layout->addLayout(centered(shell));
+
+    layout->addStretch();
+    return orphan;
+}
+
+QHBoxLayout* PaneWidget::centered(QWidget* widget) {
+    auto* row = new QHBoxLayout;
+    row->addStretch();
+    row->addWidget(widget);
+    row->addStretch();
+    return row;
 }
 
 void PaneWidget::updateHeader() {

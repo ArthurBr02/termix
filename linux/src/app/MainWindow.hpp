@@ -65,6 +65,10 @@ private:
     /// la mort du dernier pane plus les 60 s de `ControlPersist`.
     void renewControlMaster(const Uuid& hostID);
     void toggleSidebar();
+    void showPreferences();
+    void showShellIntegration();
+    /// Nom de la session distante focalisée, vide si le pane est local ou vide.
+    [[nodiscard]] QString focusedRemoteSessionName() const;
 
     LayoutStore layoutStore_;
     WorkspaceStore workspaceStore_;

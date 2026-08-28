@@ -2,6 +2,7 @@
 
 #include "app/SessionManager.hpp"
 #include "app/Workspace.hpp"
+#include "ssh/HostStore.hpp"
 #include "terminal/PaneNotices.hpp"
 #include "grid/GridEngine.hpp"
 #include "grid/GridGeometry.hpp"
@@ -87,17 +88,26 @@ public:
     /// sens : le réseau vient de revenir, autant réessayer tout de suite.
     void reconnectAllNow();
 
-    /// Résout un hôte en cible `ssh`, le répertoire de reprise compris. Posée par la fenêtre depuis
-    /// `HostStore` : sans elle, toute cellule SSH d'un workspace reste orpheline.
-    using HostResolver =
-        std::function<std::optional<SSHTarget>(const Uuid& hostID, const std::optional<std::string>& directory)>;
-    void setHostResolver(HostResolver resolver);
+    /// Le magasin d'hôtes, posé par la fenêtre. Sans lui, toute cellule SSH d'un workspace reste
+    /// orpheline et aucun pane ne peut se connecter.
+    void setHostStore(HostStore* store) { hostStore_ = store; }
+    [[nodiscard]] HostStore* hostStore() const { return hostStore_; }
 
-    /// Dit si un hôte est marqué « production ». Posée par la fenêtre depuis `HostStore` : la
-    /// réponse est relue à chaque peinture, pour qu'un décochage se voie sans rouvrir la session.
-    using ProductionCheck = std::function<bool(const Uuid& hostID)>;
-    void setProductionCheck(ProductionCheck check);
+    /// Relu à chaque peinture plutôt que figé à l'ouverture, pour qu'un décochage de la fiche se
+    /// voie sans rouvrir la session.
     [[nodiscard]] bool isProductionPane(const Uuid& cellID) const;
+
+    /// Ouvre une session vers un hôte dans une cellule. L'erreur, s'il y en a une, atterrit dans le
+    /// bandeau du pane concerné plutôt que dans une boîte de dialogue : c'est de ce pane qu'elle
+    /// parle.
+    void connectHost(const Uuid& cellID, const Uuid& hostID);
+
+    /// Rattache un pane orphelin à un autre hôte.
+    void reassignOrphan(const Uuid& cellID, const Uuid& hostID);
+    /// Abandonne un pane orphelin au profit d'un shell local.
+    void abandonOrphan(const Uuid& cellID);
+    /// La fiche d'un pane orphelin, quand elle existe encore — sert à nommer ce qui manque.
+    [[nodiscard]] std::optional<Uuid> orphanHostID(const Uuid& cellID) const;
 
     /// Ouvre une session SSH dans une cellule. La cible est figée par l'appelant — une fiche
     /// modifiée ne doit pas changer sous les pieds d'une connexion en cours.
@@ -128,8 +138,7 @@ private:
     /// Cellules dont le contenu enregistré n'a pas pu être rouvert : l'hôte a disparu, ou sa fiche
     /// ne produit plus de ligne de commande valide.
     std::unordered_map<Uuid, PaneSpec> orphans_;
-    HostResolver hostResolver_;
-    ProductionCheck productionCheck_;
+    HostStore* hostStore_ = nullptr;
     PaneNotices notices_;
     std::unordered_map<Uuid, int> reconnectAttempts_;
     std::unordered_map<Uuid, QTimer*> reconnectTimers_;

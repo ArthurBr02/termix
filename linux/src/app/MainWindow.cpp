@@ -3,6 +3,8 @@
 #include "app/LayoutThumbnail.hpp"
 #include "ssh/ControlChannelRunner.hpp"
 #include "ui/HostEditor.hpp"
+#include "ui/PreferencesDialog.hpp"
+#include "ui/ShellIntegrationDialog.hpp"
 #include "ui/IconButton.hpp"
 #include "ui/SidebarWidget.hpp"
 #include "ui/Theme.hpp"
@@ -19,7 +21,6 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QSplitter>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -134,18 +135,7 @@ GridController* MainWindow::addTab(GridLayout layout, const QString& title) {
         }
     });
 
-    controller->setProductionCheck([this](const Uuid& hostID) {
-        const auto* host = hostStore_.find(hostID);
-        return host && host->isProduction;
-    });
-
-    controller->setHostResolver(
-        [this](const Uuid& hostID, const std::optional<std::string>& directory) -> std::optional<SSHTarget> {
-            auto resolved = hostStore_.target(hostID, directory);
-            if (!resolved.ok()) return std::nullopt;
-            return resolved.value();
-        }
-    );
+    controller->setHostStore(&hostStore_);
 
     stack_->addWidget(tab.widget);
     tabs_.push_back(std::move(tab));
@@ -222,7 +212,9 @@ void MainWindow::showOpenLayoutDialog() {
     }
     dialogLayout->addWidget(list);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    auto* buttons = new QDialogButtonBox(&dialog);
+    buttons->addButton("Annuler", QDialogButtonBox::RejectRole);
+    buttons->addButton("Ouvrir", QDialogButtonBox::AcceptRole);
     dialogLayout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -253,7 +245,9 @@ void MainWindow::showOpenWorkspaceDialog() {
     }
     dialogLayout->addWidget(list);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel, &dialog);
+    auto* buttons = new QDialogButtonBox(&dialog);
+    buttons->addButton("Annuler", QDialogButtonBox::RejectRole);
+    buttons->addButton("Ouvrir", QDialogButtonBox::AcceptRole);
     dialogLayout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -287,6 +281,47 @@ void MainWindow::setupMenu() {
     hosts->addAction("Afficher la liste des hôtes", QKeySequence("Ctrl+Shift+B"), this, [this] {
         toggleSidebar();
     });
+    hosts->addSeparator();
+    auto* shellIntegration = hosts->addAction("Suivi du répertoire distant…", this, [this] {
+        showShellIntegration();
+    });
+    // Grisée plutôt qu'expliquée après coup : le snippet s'installe sur la machine distante, il n'a
+    // aucun sens depuis un pane local ou vide.
+    connect(hosts, &QMenu::aboutToShow, this, [this, shellIntegration] {
+        shellIntegration->setEnabled(!focusedRemoteSessionName().isEmpty());
+    });
+    hosts->addAction("Réglages…", QKeySequence("Ctrl+Shift+,"), this, [this] { showPreferences(); });
+}
+
+void MainWindow::showPreferences() {
+    PreferencesDialog dialog(hostStore_, this);
+    connect(&dialog, &PreferencesDialog::categoriesChanged, sidebar_, &SidebarWidget::refresh);
+    dialog.exec();
+}
+
+QString MainWindow::focusedRemoteSessionName() const {
+    const int index = currentIndex();
+    if (index < 0) return {};
+    auto& controller = *tabs_[static_cast<size_t>(index)].controller;
+    const auto cell = controller.focusedCell();
+    if (!cell) return {};
+    const auto* session = controller.sessions().session(*cell);
+    if (!session || !session->kind().target()) return {};
+    return QString::fromStdString(session->kind().target()->displayName);
+}
+
+void MainWindow::showShellIntegration() {
+    const QString name = focusedRemoteSessionName();
+    if (name.isEmpty()) return;
+
+    const int index = currentIndex();
+    auto& controller = *tabs_[static_cast<size_t>(index)].controller;
+    const auto cell = *controller.focusedCell();
+
+    ShellIntegrationDialog dialog(name, [&controller, cell](const QString& text) {
+        if (auto* session = controller.sessions().session(cell)) session->insertText(text);
+    }, this);
+    dialog.exec();
 }
 
 void MainWindow::toggleSidebar() { sidebar_->setVisible(!sidebar_->isVisible()); }
@@ -299,14 +334,7 @@ void MainWindow::connectToHost(const Uuid& hostID) {
     const auto cell = controller.focusedCell();
     if (!cell) return;
 
-    const auto target = hostStore_.target(hostID);
-    if (!target.ok()) {
-        QMessageBox::warning(this, "Connexion impossible", QString::fromStdString(target.error().message()));
-        return;
-    }
-
-    controller.startSSH(*cell, target.value());
-    hostStore_.markConnected(hostID);
+    controller.connectHost(*cell, hostID);
     sidebar_->refresh();
 }
 

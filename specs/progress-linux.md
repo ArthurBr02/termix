@@ -247,19 +247,23 @@ considérer L2 clos.
       cwd connu rejoué dans la commande distante
 - [x] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux **(non éprouvé : pas de bus
       système sur la machine de développement)**
-- [~] Marquage production fait (bordure rouge 2 px permanente, en-tête teinté, gras dans la
-      sidebar). **Feuille d'intégration shell à faire.**
+- [x] Marquage production (bordure rouge 2 px permanente, en-tête teinté, gras dans la sidebar) et
+      feuille d'intégration shell (`ShellIntegrationDialog`, commande insérée sans être validée)
 - [x] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
       `clearCategory()`, saisie normalisée à l'entrée du magasin (une catégorie d'espaces n'existe
       jamais)
-- [~] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`) et sous-menu du menu contextuel :
-      faits. **Page « Catégories » des réglages** (renommer, dissoudre) et **groupement des menus
-      « Se connecter à… » / « Réassigner à… »** : à faire — `renameCategory` et `clearCategory`
-      existent déjà dans le magasin, il ne manque que la surface.
+- [x] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`), sous-menu du menu contextuel,
+      page « Catégories » des réglages (renommer, dissoudre — aucune fiche supprimée), et
+      groupement par catégorie des menus « Se connecter à… » et « Réassigner à… » (`ui/HostMenu`)
 
-**Recette** : socket en `0700`, `kill -9` du ssh → reconnexion ; suspension puis réveil →
-reconnexion immédiate. Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects, repli
-qui survit à un redémarrage, puis toutes les catégories vidées → la liste redevient plate.
+**L3 terminé le 2026-08-28**, à trois points de recette près qui exigent une vraie machine Linux et
+un hôte SSH joignable : le multiplexage avec un maître vivant (`-O check` positif), le `kill -9` du
+`ssh` suivi de la reconnexion, et la suspension/réveil par `SleepWatcher`. Tout le reste est vérifié
+à l'écran — voir les entrées du journal des 27 et 28 août.
+
+**Recette** : socket en `0700` ✅, `kill -9` du ssh → reconnexion ⏳, suspension puis réveil →
+reconnexion immédiate ⏳. Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects ✅,
+repli qui survit à un redémarrage ✅, puis toutes les catégories vidées → la liste redevient plate ✅.
 
 ## L4 — SFTP, transferts, édition distante
 
@@ -886,3 +890,37 @@ complet observable en une trentaine de secondes au lieu d'attendre des expiratio
 tentatives, backoff visible dans le bandeau (« Nouvelle tentative dans 4 s »), puis « reste
 injoignable après 5 tentatives » en rouge avec le bouton « Reconnecter ». Aucune boucle infinie.
 C'est le montage à réutiliser pour éprouver cette partie sans hôte SSH sous la main.
+
+### 2026-08-28 — Trois callbacks pour interroger le même objet : `HostStore` passe en direct
+
+`GridController` avait accumulé un `HostResolver`, puis un `ProductionCheck`, et il allait lui en
+falloir un troisième pour remplir les menus d'hôtes. Trois indirections pour poser trois questions à
+`HostStore` : l'abstraction ne protégeait rien, elle dupliquait juste l'accès.
+
+Remplacées par un `HostStore*` posé par la fenêtre. Le sens de la dépendance reste correct —
+`app/` vers `ssh/`, du haut vers le bas — et `PaneWidget` peut enfin construire ses propres menus
+sans qu'on lui fasse passer une fermeture de plus. Trois membres et une trentaine de lignes en
+moins.
+
+### 2026-08-28 — `ui/HostMenu`, partagé entre trois surfaces
+
+Le même menu sert au lanceur d'un pane vide (« Se connecter à… »), au pane orphelin
+(« Réassigner à… ») et, à terme, à la palette de commandes. Plat tant qu'aucune catégorie n'existe,
+en sous-menus dès qu'il y en a une, les hôtes sans catégorie en dernier après un séparateur —
+exactement le `hostMenuContent` de `TerminalPaneView.swift`.
+
+Le pane orphelin dit ce qui manque au lieu de se replier discrètement sur un shell local : « Hôte
+introuvable », puis le choix entre réassigner et abandonner. Ni crash, ni suppression silencieuse.
+
+### 2026-08-28 — Les libellés standard de Qt ne sont pas traduits par magie
+
+Le dialogue de réglages affichait « Close ». `QDialogButtonBox::Close` et les boutons standard de
+`QMessageBox` viennent des traductions de Qt lui-même, pas des nôtres. Deux mesures, pas une :
+
+- `main.cpp` charge `qtbase_<locale>.qm` depuis `QLibraryInfo::TranslationsPath` — ce qui corrige
+  aussi les menus contextuels natifs des champs de saisie. Absent (paquet `qt6-translations` non
+  installé), l'app reste utilisable, en anglais sur ces boutons-là seulement.
+- Nos propres boutons sont nommés en clair (`addButton("Fermer", …)`) plutôt que pris dans
+  l'énumération standard. C'est la partie qui ne dépend de rien.
+
+À surveiller au moment de l'empaquetage : ajouter `qt6-translations` aux dépendances recommandées.
