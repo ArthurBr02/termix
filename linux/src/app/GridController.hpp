@@ -102,6 +102,9 @@ public:
     /// parle.
     void connectHost(const Uuid& cellID, const Uuid& hostID);
 
+    /// Scinde le pane focalisé et ouvre l'hôte dans la moitié créée.
+    void openHostInNewPane(const Uuid& hostID);
+
     /// Rattache un pane orphelin à un autre hôte.
     void reassignOrphan(const Uuid& cellID, const Uuid& hostID);
     /// Abandonne un pane orphelin au profit d'un shell local.

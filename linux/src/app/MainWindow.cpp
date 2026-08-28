@@ -71,6 +71,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     sidebar_ = new SidebarWidget(hostStore_, central);
     connect(sidebar_, &SidebarWidget::connectRequested, this, &MainWindow::connectToHost);
+    connect(sidebar_, &SidebarWidget::connectInNewPaneRequested, this, [this](const Uuid& hostID) {
+        const int index = currentIndex();
+        if (index < 0) return;
+        tabs_[static_cast<size_t>(index)].controller->openHostInNewPane(hostID);
+        sidebar_->refresh();
+    });
     connect(sidebar_, &SidebarWidget::controlMasterRenewalRequired, this, &MainWindow::renewControlMaster);
 
     splitter_ = new QSplitter(Qt::Horizontal, central);

@@ -30,6 +30,8 @@ public:
 signals:
     /// L'utilisateur veut ouvrir une session vers cet hôte dans le pane courant.
     void connectRequested(const Uuid& hostID);
+    /// Même chose, mais en scindant d'abord le pane courant.
+    void connectInNewPaneRequested(const Uuid& hostID);
     /// Une modification impose de renouveler le maître de multiplexage de cet hôte.
     void controlMasterRenewalRequired(const Uuid& hostID);
 
@@ -41,6 +43,7 @@ private:
     void showContextMenu(const QPoint& position);
     void editHost(const Uuid& hostID);
     void removeHost(const Uuid& hostID);
+    void testControlChannel(const Uuid& hostID);
     void save(const TermixHost& host);
     [[nodiscard]] std::optional<Uuid> selectedHost() const;
     [[nodiscard]] static std::optional<Uuid> hostOf(const QTreeWidgetItem* item);

@@ -78,6 +78,21 @@ void GridController::connectHost(const Uuid& cellID, const Uuid& hostID) {
     hostStore_->markConnected(hostID);
 }
 
+void GridController::openHostInNewPane(const Uuid& hostID) {
+    if (layout_.cells.empty()) return;
+    const Uuid cell = focusedCell_.value_or(layout_.cells.front().id);
+
+    const auto result = GridEngine::split(layout_, cell, GridAxis::Columns);
+    if (!result) return;
+
+    layout_ = result->layout;
+    zoomedCell_.reset();
+    connectHost(result->newCell, hostID);
+    focusedCell_ = result->newCell;
+    emit layoutChanged();
+    emit focusChanged();
+}
+
 void GridController::reassignOrphan(const Uuid& cellID, const Uuid& hostID) { connectHost(cellID, hostID); }
 
 void GridController::abandonOrphan(const Uuid& cellID) {

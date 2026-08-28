@@ -924,3 +924,17 @@ Le dialogue de réglages affichait « Close ». `QDialogButtonBox::Close` et les
   l'énumération standard. C'est la partie qui ne dépend de rien.
 
 À surveiller au moment de l'empaquetage : ajouter `qt6-translations` aux dépendances recommandées.
+
+### 2026-08-28 — Menu contextuel de la sidebar complété, et ce qui n'a pas pu être vérifié
+
+Aligné sur `SidebarView.swift` : « Ouvrir dans ce pane » / « Ouvrir dans un nouveau pane » (qui
+scinde d'abord, comme `openHostInNewPane`), et « Tester le canal de contrôle », qui lance un
+`uname -sr; uptime` par `ControlChannel` et rend la réponse — ou l'explication de son absence.
+« Explorer les fichiers… » et « Tâches planifiées… » restent pour L4 et L5.
+
+**Limite de la recette, à assumer** : le menu contextuel lui-même n'a pas pu être ouvert à l'écran
+sur cette machine. `click at {x, y}` de `System Events` n'atteint pas la fenêtre (voir l'entrée du
+2026-08-28 sur la méthode) et Shift+F10 n'est pas une convention macOS. Ce qui est vérifié, ce sont
+les chemins que ces entrées appellent, pris séparément : `connectHost` à l'écran, `GridEngine::split`
+et `ControlChannel::run` par leurs suites, `setCategory`/`setProduction`/`remove` par
+`HostStoreTests`. Le câblage du menu, lui, sera confirmé au premier clic sur une vraie machine.

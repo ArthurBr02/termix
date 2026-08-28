@@ -1,5 +1,6 @@
 #include "ui/SidebarWidget.hpp"
 
+#include "ssh/ControlChannelRunner.hpp"
 #include "ssh/HostStore.hpp"
 #include "support/FuzzyMatch.hpp"
 #include "ui/HostEditor.hpp"
@@ -186,6 +187,29 @@ void SidebarWidget::removeHost(const Uuid& hostID) {
     rebuild();
 }
 
+void SidebarWidget::testControlChannel(const Uuid& hostID) {
+    const auto* host = store_.find(hostID);
+    if (!host) return;
+    const QString name = QString::fromStdString(host->name);
+
+    const auto endpoint = store_.controlEndpoint(hostID);
+    if (!endpoint) {
+        const auto& reason = store_.multiplexingError();
+        QMessageBox::warning(
+            this, "Canal de contrôle — " + name,
+            reason ? QString::fromStdString(*reason) : "Fiche inutilisable pour un canal de contrôle."
+        );
+        return;
+    }
+
+    // Le canal ne capture que son endpoint : le laisser mourir ici n'interrompt pas le `ssh` en vol.
+    ControlChannel(*endpoint).run("uname -sr; uptime", [this, name](auto result) {
+        const QString message = result.ok() ? QString::fromStdString(result.value().text()).trimmed()
+                                            : QString::fromStdString(result.error().message());
+        QMessageBox::information(this, "Canal de contrôle — " + name, message);
+    });
+}
+
 void SidebarWidget::showContextMenu(const QPoint& position) {
     auto* item = tree_->itemAt(position);
     const auto hostID = hostOf(item);
@@ -199,7 +223,13 @@ void SidebarWidget::showContextMenu(const QPoint& position) {
         const Uuid id = *hostID;
 
         menu.addSeparator();
-        menu.addAction("Se connecter", this, [this, id] { emit connectRequested(id); });
+        menu.addAction("Ouvrir dans ce pane", this, [this, id] { emit connectRequested(id); });
+        menu.addAction("Ouvrir dans un nouveau pane", this, [this, id] {
+            emit connectInNewPaneRequested(id);
+        });
+        menu.addSeparator();
+        menu.addAction("Tester le canal de contrôle", this, [this, id] { testControlChannel(id); });
+        menu.addSeparator();
         menu.addAction("Modifier…", this, [this, id] { editHost(id); });
 
         auto* categoryMenu = menu.addMenu("Catégorie");
