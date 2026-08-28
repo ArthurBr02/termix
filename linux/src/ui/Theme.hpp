@@ -35,6 +35,8 @@ struct HeaderColors {
 /// couleur de fenêtre, qui tranche avec les terminaux.
 [[nodiscard]] QColor gridBackground(const QPalette& palette);
 [[nodiscard]] QColor paneBorder(const QPalette& palette, bool focused);
+/// Texte d'explication sous un champ : présent mais en retrait.
+[[nodiscard]] QColor captionText(const QPalette& palette);
 
 [[nodiscard]] HeaderColors headerColors(const QPalette& palette, bool focused);
 [[nodiscard]] IconColors chromeIcons(const QPalette& palette);
@@ -43,5 +45,6 @@ struct HeaderColors {
 /// l'échelle de texte du bureau.
 [[nodiscard]] QFont titleFont(const QFont& base);
 [[nodiscard]] QFont stateFont(const QFont& base);
+[[nodiscard]] QFont captionFont(const QFont& base);
 
 }  // namespace termix::Theme

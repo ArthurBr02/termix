@@ -3,6 +3,7 @@
 #include "app/GridController.hpp"
 #include "app/GridWidget.hpp"
 #include "app/LayoutStore.hpp"
+#include "ssh/HostStore.hpp"
 #include "app/WorkspaceStore.hpp"
 
 #include <QMainWindow>
@@ -11,10 +12,13 @@
 #include <vector>
 
 class QFrame;
+class QSplitter;
 class QTabBar;
 class QStackedWidget;
 
 namespace termix {
+
+class SidebarWidget;
 
 /// Une fenêtre : une barre d'onglets, un workspace par onglet.
 ///
@@ -54,11 +58,20 @@ private:
     void showOpenWorkspaceDialog();
     void setupMenu();
     void applyPalette();
+    void connectToHost(const Uuid& hostID);
+    /// Tue le maître de multiplexage : les sessions ouvertes tombent et se rouvrent d'elles-mêmes
+    /// avec les nouvelles options. Sans ça, décocher le transfert d'agent n'aurait d'effet qu'après
+    /// la mort du dernier pane plus les 60 s de `ControlPersist`.
+    void renewControlMaster(const Uuid& hostID);
+    void toggleSidebar();
 
     LayoutStore layoutStore_;
     WorkspaceStore workspaceStore_;
+    HostStore hostStore_;
     QTabBar* tabBar_;
     QFrame* tabRowSeparator_ = nullptr;
+    QSplitter* splitter_ = nullptr;
+    SidebarWidget* sidebar_ = nullptr;
     QStackedWidget* stack_;
     std::vector<Tab> tabs_;
 };

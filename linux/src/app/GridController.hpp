@@ -11,6 +11,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <functional>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -72,8 +73,20 @@ public:
 
     void shutdown();
 
+    /// Résout un hôte en cible `ssh`, le répertoire de reprise compris. Posée par la fenêtre depuis
+    /// `HostStore` : sans elle, toute cellule SSH d'un workspace reste orpheline.
+    using HostResolver =
+        std::function<std::optional<SSHTarget>(const Uuid& hostID, const std::optional<std::string>& directory)>;
+    void setHostResolver(HostResolver resolver);
+
+    /// Ouvre une session SSH dans une cellule. La cible est figée par l'appelant — une fiche
+    /// modifiée ne doit pas changer sous les pieds d'une connexion en cours.
+    void startSSH(const Uuid& cellID, SSHTarget target);
+
 signals:
     void layoutChanged();
+    /// Une cellule a changé de session. La grille n'a pas bougé — c'est son contenu.
+    void sessionsChanged();
     void focusChanged();
     void zoomChanged();
     void workspaceChanged();
@@ -88,9 +101,10 @@ private:
     std::optional<Uuid> focusedCell_;
     std::optional<Uuid> zoomedCell_;
     std::optional<Workspace> workspace_;
-    /// Cellules dont le contenu enregistré n'a pas pu être rouvert : l'hôte a disparu, ou (pour
-    /// l'instant, avant L3) aucun magasin d'hôtes n'existe encore pour le résoudre.
+    /// Cellules dont le contenu enregistré n'a pas pu être rouvert : l'hôte a disparu, ou sa fiche
+    /// ne produit plus de ligne de commande valide.
     std::unordered_map<Uuid, PaneSpec> orphans_;
+    HostResolver hostResolver_;
     QTimer directoryTimer_;
 };
 

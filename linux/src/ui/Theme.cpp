@@ -28,6 +28,10 @@ QColor paneBorder(const QPalette& palette, bool focused) {
     return focused ? accent(palette) : separator(palette);
 }
 
+QColor captionText(const QPalette& palette) {
+    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), 0.55);
+}
+
 HeaderColors headerColors(const QPalette& palette, bool focused) {
     // Un pane actif reprend la paire Highlight/HighlightedText : c'est celle que le thème garantit
     // lisible, et le signal de focus doit se voir d'un coup d'œil dans une grille de huit panes.
@@ -71,5 +75,7 @@ QFont scaled(const QFont& base, double factor) {
 QFont titleFont(const QFont& base) { return scaled(base, 0.92); }
 
 QFont stateFont(const QFont& base) { return scaled(base, 0.84); }
+
+QFont captionFont(const QFont& base) { return scaled(base, 0.86); }
 
 }  // namespace termix::Theme

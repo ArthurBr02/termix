@@ -14,6 +14,7 @@ GridWidget::GridWidget(GridController* controller, QWidget* parent) : QWidget(pa
     connect(controller_, &GridController::layoutChanged, this, &GridWidget::relayout);
     connect(controller_, &GridController::focusChanged, this, &GridWidget::relayout);
     connect(controller_, &GridController::zoomChanged, this, &GridWidget::relayout);
+    connect(controller_, &GridController::sessionsChanged, this, &GridWidget::relayout);
     relayout();
 }
 

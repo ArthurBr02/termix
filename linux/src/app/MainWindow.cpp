@@ -1,7 +1,10 @@
 #include "app/MainWindow.hpp"
 
 #include "app/LayoutThumbnail.hpp"
+#include "ssh/ControlChannelRunner.hpp"
+#include "ui/HostEditor.hpp"
 #include "ui/IconButton.hpp"
+#include "ui/SidebarWidget.hpp"
 #include "ui/Theme.hpp"
 
 #include <QDialog>
@@ -16,6 +19,8 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
+#include <QSplitter>
 #include <QShortcut>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -31,6 +36,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     layoutStore_.load();
     workspaceStore_.load();
+    hostStore_.load();
 
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
@@ -61,7 +67,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     applyPalette();
 
     stack_ = new QStackedWidget(central);
-    layout->addWidget(stack_, 1);
+
+    sidebar_ = new SidebarWidget(hostStore_, central);
+    connect(sidebar_, &SidebarWidget::connectRequested, this, &MainWindow::connectToHost);
+    connect(sidebar_, &SidebarWidget::controlMasterRenewalRequired, this, &MainWindow::renewControlMaster);
+
+    splitter_ = new QSplitter(Qt::Horizontal, central);
+    splitter_->addWidget(sidebar_);
+    splitter_->addWidget(stack_);
+    splitter_->setStretchFactor(0, 0);
+    splitter_->setStretchFactor(1, 1);
+    splitter_->setSizes({240, 860});
+    // La grille ne doit jamais disparaître sous une sidebar tirée à fond.
+    splitter_->setCollapsible(1, false);
+    layout->addWidget(splitter_, 1);
 
     setCentralWidget(central);
 
@@ -108,6 +127,14 @@ GridController* MainWindow::addTab(GridLayout layout, const QString& title) {
             if (tabs_[i].controller.get() == controller) updateTabTitle(static_cast<int>(i));
         }
     });
+
+    controller->setHostResolver(
+        [this](const Uuid& hostID, const std::optional<std::string>& directory) -> std::optional<SSHTarget> {
+            auto resolved = hostStore_.target(hostID, directory);
+            if (!resolved.ok()) return std::nullopt;
+            return resolved.value();
+        }
+    );
 
     stack_->addWidget(tab.widget);
     tabs_.push_back(std::move(tab));
@@ -242,6 +269,41 @@ void MainWindow::setupMenu() {
     file->addSeparator();
     file->addAction("Ouvrir une disposition…", this, [this] { showOpenLayoutDialog(); });
     file->addAction("Ouvrir un workspace…", this, [this] { showOpenWorkspaceDialog(); });
+
+    auto* hosts = menuBar()->addMenu("Hôtes");
+    hosts->addAction("Nouvel hôte…", QKeySequence("Ctrl+Shift+H"), sidebar_, &SidebarWidget::addHost);
+    hosts->addSeparator();
+    hosts->addAction("Afficher la liste des hôtes", QKeySequence("Ctrl+Shift+B"), this, [this] {
+        toggleSidebar();
+    });
+}
+
+void MainWindow::toggleSidebar() { sidebar_->setVisible(!sidebar_->isVisible()); }
+
+void MainWindow::connectToHost(const Uuid& hostID) {
+    const int index = currentIndex();
+    if (index < 0) return;
+
+    auto& controller = *tabs_[static_cast<size_t>(index)].controller;
+    const auto cell = controller.focusedCell();
+    if (!cell) return;
+
+    const auto target = hostStore_.target(hostID);
+    if (!target.ok()) {
+        QMessageBox::warning(this, "Connexion impossible", QString::fromStdString(target.error().message()));
+        return;
+    }
+
+    controller.startSSH(*cell, target.value());
+    hostStore_.markConnected(hostID);
+    sidebar_->refresh();
+}
+
+void MainWindow::renewControlMaster(const Uuid& hostID) {
+    const auto endpoint = hostStore_.controlEndpoint(hostID);
+    if (!endpoint) return;
+    // Le canal ne capture que son endpoint : le détruire ici n'interrompt pas le `ssh` en vol.
+    ControlChannel(*endpoint).disconnect();
 }
 
 void MainWindow::saveLayout() {

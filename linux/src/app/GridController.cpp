@@ -34,6 +34,14 @@ void GridController::startShell(const Uuid& cellID, std::optional<QString> direc
     start(PaneKind::localShell(), cellID, std::move(directory));
 }
 
+void GridController::setHostResolver(HostResolver resolver) { hostResolver_ = std::move(resolver); }
+
+void GridController::startSSH(const Uuid& cellID, SSHTarget target) {
+    orphans_.erase(cellID);
+    start(PaneKind::ssh(std::move(target)), cellID);
+    focus(cellID);
+}
+
 void GridController::start(PaneKind kind, const Uuid& cellID, std::optional<QString> directory) {
     auto* session = sessions_.start(std::move(kind), cellID, std::move(directory));
     session->onActivate = [this, cellID] {
@@ -46,6 +54,9 @@ void GridController::start(PaneKind kind, const Uuid& cellID, std::optional<QStr
         // La reconnexion automatique n'a de sens que pour un hôte SSH (L3). Un shell local qui
         // sort reste affiché « terminé », relançable depuis le pane.
     };
+    // Sans ça, le pane continue d'afficher la session précédente — que `sessions_.start` vient de
+    // détruire si la cellule en avait déjà une.
+    emit sessionsChanged();
 }
 
 void GridController::split(const Uuid& cellID, GridAxis axis) {
@@ -178,10 +189,14 @@ void GridController::restore(const PaneSpec& spec, const Uuid& cellID) {
     if (spec.content.kind() == PaneContent::Kind::LocalShell) {
         start(PaneKind::localShell(), cellID, spec.workingDirectory ? std::make_optional(QString::fromStdString(*spec.workingDirectory)) : std::nullopt);
     } else {
-        // Aucun magasin d'hôtes avant L3 : toute cellule SSH d'un workspace importé est orpheline
-        // pour l'instant, exactement comme si l'hôte avait disparu — c'est littéralement vrai.
-        orphans_[cellID] = spec;
-        return;
+        const auto& hostID = spec.content.hostID();
+        auto target = hostID && hostResolver_ ? hostResolver_(*hostID, spec.workingDirectory) : std::nullopt;
+        if (!target) {
+            // L'hôte a disparu du magasin, ou sa fiche ne produit plus de ligne de commande valide.
+            orphans_[cellID] = spec;
+            return;
+        }
+        start(PaneKind::ssh(std::move(*target)), cellID);
     }
     for (const auto& command : spec.startupCommands) {
         if (auto* session = sessions_.session(cellID)) session->sendLine(QString::fromStdString(command));
