@@ -39,7 +39,8 @@ add_executable(termix_tests
 # l'application est compilée : c'est elle qui apporte Qt. `termix_services` tire `termix_core`
 # derrière lui, d'où le `else` plutôt qu'un lien systématique aux deux.
 if(TERMIX_BUILD_APP)
-    target_sources(termix_tests PRIVATE ControlChannelTests.cpp ProcessRunnerTests.cpp
+    target_sources(termix_tests PRIVATE ControlChannelTests.cpp FileBrowserModelTests.cpp
+                                          ProcessRunnerTests.cpp
                                           RemoteEditSessionTests.cpp SFTPServiceTests.cpp SFTPTransportTests.cpp
                                           SleepWatcherTests.cpp
                                           SSHIntegrationTests.cpp

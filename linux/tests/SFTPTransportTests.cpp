@@ -67,7 +67,10 @@ fs::path temporaryDirectory() {
 
 }  // namespace
 
+// `application()` d'abord : une opération SFTP lancée hors d'une attente créerait son `QProcess`
+// avant que `QCoreApplication` existe, et ses notifications de lecture ne seraient jamais armées.
 #define REQUIRE_SFTP_SERVER()                                                        \
+    application();                                                                   \
     const auto server = sftpServerPath();                                            \
     if (server.empty()) SKIP("sftp-server introuvable sur cette machine");
 

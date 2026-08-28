@@ -273,7 +273,8 @@ redémarrage ✅, puis toutes les catégories vidées → la liste redevient pla
       contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
 - [x] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
       avec avancement et annulation, transferts de dossiers récursifs (9 cas)
-- [~] `TransferQueue` fait (7 cas). **`FileBrowserWidget` deux volets à faire.**
+- [~] `TransferQueue` (7 cas) et `FileBrowserModel` (7 cas contre un vrai serveur) faits.
+      **`FileBrowserWidget`, les deux volets à l'écran, reste à faire.**
 - [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
 - [x] `RemoteEditSession` : `QFileSystemWatcher` réarmé, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit
       à trois issues — les trois éprouvées contre un vrai serveur (7 cas)
@@ -1097,3 +1098,32 @@ incident. La file fige donc l'état à `Cancelled` et ignore ce que le travail r
 
 L'avancement d'ensemble ne compte que ce qui tourne : sinon l'indicateur reculerait à chaque
 nouveau transfert ajouté à une file déjà pleine de succès.
+
+### 2026-08-28 — `QProcess` avant `QCoreApplication` : le rappel qui n'arrive jamais
+
+`FileBrowserModelTests` a échoué d'une façon déroutante : **un seul** cas en échec sur sept, et le
+même cas passait quand on le lançait seul... pendant que d'autres, lancés seuls, échouaient à leur
+tour. Le point commun : c'était toujours le **premier** cas exécuté par le binaire.
+
+La cause n'est pas dans le modèle. Ces tests lancent une opération SFTP — donc un `QProcess` — avant
+d'entrer dans la boucle d'attente, alors que les suites précédentes n'en créaient un qu'à l'intérieur
+de `waitFor`, après que celui-ci ait réclamé le `QCoreApplication` statique. Sans instance
+d'application, le processus **démarre** mais ses notifications de lecture ne sont jamais armées :
+`isLoading` reste vrai, aucune erreur n'est levée, et l'attente expire en silence.
+
+Corrigé dans le harnais — `application()` est désormais la première chose que fait
+`REQUIRE_SFTP_SERVER()`, dans les quatre suites qui l'emploient, y compris celles qui n'en avaient
+pas besoin aujourd'hui. La règle vaut d'être retenue : **toute suite qui touche à `QProcess` doit
+s'assurer que `QCoreApplication` existe d'abord**, et l'ordre d'exécution ne doit pas décider du
+résultat.
+
+### 2026-08-28 — `FileBrowserModel` : la moitié testable du navigateur
+
+Navigation distante avec retour en arrière sur un dossier illisible — un lien symbolique vers un
+fichier, ou un dossier sans droit de lecture, ramène au précédent plutôt que de laisser le volet vide
+sans explication. Volet local trié comme le distant (dossiers d'abord, puis `NaturalOrder`).
+Transferts par la file, dans les deux sens, fichiers et dossiers.
+
+Le rafraîchissement des deux volets attend que la file **se vide**, et non chaque fichier : déposer
+trente fichiers ne doit pas relister le dossier trente fois. Un seul minuteur à la fois, d'où le
+drapeau `refreshPending_`.
