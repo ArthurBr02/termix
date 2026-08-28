@@ -269,7 +269,8 @@ repli qui survit à un redémarrage ✅, puis toutes les catégories vidées →
 
 - [x] `SFTPTransport` sur `QProcess` (`ssh -s <hôte> sftp`), réassemblage du flux — éprouvé
       contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
-- [ ] `SftpService` : list, read/write, mkdir, realpath, rename, remove, chmod
+- [~] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
+      avec avancement — faits et éprouvés (6 cas). **Transferts de dossiers récursifs à faire.**
 - [ ] `FileBrowserWidget` deux volets + `TransferQueue`
 - [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
 - [ ] `RemoteEditSession` : `QFileSystemWatcher`, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit à trois
@@ -986,3 +987,33 @@ saute d'elle-même quand le binaire est introuvable, et connaît les quatre empl
 Ce que ça a rapporté tout de suite : la boucle de pagination (300 fichiers, plusieurs `READDIR`) et
 le découpage (100 Kio, quatre morceaux) sont vérifiés contre un vrai serveur, pas contre une idée de
 ce qu'un serveur ferait.
+
+### 2026-08-28 — Une chaîne de rappels ne doit jamais se détruire elle-même
+
+`SFTPService` enchaîne des allers-retours là où Swift écrit un `while` dans une fonction `async` :
+ouvrir, boucler sur les morceaux, fermer. L'état de la boucle vit dans un `shared_ptr<function>` que
+la chaîne se passe, et la première écriture cassait le cycle en faisant `*next = nullptr` depuis
+l'intérieur du corps de `next`. Segfault immédiat, trouvé par la suite : détruire la fermeture
+pendant qu'elle s'exécute emporte ses captures, et les lignes suivantes lisent de la mémoire morte
+(`this == nullptr` dans `SFTPTransport::request`).
+
+Deuxième tentative, fausse aussi : l'étape capture un `weak_ptr` et plus personne ne tient la
+chaîne entre deux allers-retours — elle meurt avec la portée d'appel et la boucle s'arrête *sans
+rien dire*, ce qui est pire qu'un plantage.
+
+La forme juste tient en deux règles :
+
+- l'étape ne se retient **jamais** elle-même : elle capture un `weak_ptr` ;
+- **le rappel en attente chez le transport la retient**, en capturant le `shared_ptr` verrouillé au
+  début du corps. Il vit dans le `pending_` du transport, donc exactement le temps qu'il faut, et
+  la chaîne se libère d'elle-même quand le dernier rappel meurt.
+
+Même correction appliquée à `SFTPTransport::listDirectory`, qui avait le même défaut.
+
+### 2026-08-28 — Ce que la suite a corrigé dans mes attentes, pas dans le code
+
+Deux fois de suite, l'échec venait du test. Le listage range les dossiers d'abord **puis** les
+fichiers dans l'ordre naturel : `.caché` est un fichier, il se range donc avec eux et non en tête,
+contrairement à ce que la première écriture attendait. C'est le second cas de la session après
+`NaturalOrder` — les tests écrits d'après une intuition de l'ordre attendu, plutôt que d'après la
+règle énoncée, se trompent dans le même sens.

@@ -226,32 +226,32 @@ void SFTPTransport::listDirectory(const std::string& path, Reply<std::vector<SFT
 
             const Handle handle = directory->handle;
             auto entries = std::make_shared<std::vector<SFTPWire::Name>>();
-            // Le serveur rend le contenu par paquets jusqu'à un `EOF` : un seul READDIR ne suffit pas.
+
+            // Le serveur rend le contenu par paquets jusqu'à un `EOF` : un seul READDIR ne suffit
+            // pas. L'étape se tient elle-même par un `weak_ptr` — ce sont les rappels en attente
+            // chez le transport qui la maintiennent en vie, et la chaîne se libère toute seule à la
+            // fin. Une fermeture qui se détruirait depuis son propre corps emporterait ses captures
+            // en plein usage.
             auto readPage = std::make_shared<std::function<void()>>();
-            *readPage = [this, handle, entries, readPage, completion] {
+            std::weak_ptr<std::function<void()>> step = readPage;
+            *readPage = [this, handle, entries, step, completion] {
+                // Le rappel qui suit retient la chaîne : sans lui, `readPage` mourrait avec la
+                // portée d'appel et la pagination s'arrêterait sans rien dire.
+                const auto self = step.lock();
                 request(
                     [&handle](std::uint32_t id) { return SFTPWire::readdir(id, handle); },
-                    [this, handle, entries, readPage, completion](auto page) {
-                        const auto stop = [this, handle, readPage] {
-                            closeHandle(handle, [](auto) {});
-                            // Rompt le cycle que la récursion a créé, sans quoi la fermeture se
-                            // retiendrait elle-même en vie.
-                            *readPage = nullptr;
-                        };
-
+                    [this, handle, entries, self, completion](auto page) {
                         if (!page.ok()) {
-                            const auto error = page.error();
-                            stop();
-                            return completion(fail(error));
+                            closeHandle(handle, [](auto) {});
+                            return completion(fail(page.error()));
                         }
                         if (const auto* names = std::get_if<SFTPWire::Response::Names>(&page.value())) {
                             entries->insert(entries->end(), names->entries.begin(), names->entries.end());
-                            (*readPage)();
+                            if (self) (*self)();
                             return;
                         }
-                        const auto collected = *entries;
-                        stop();
-                        completion(collected);
+                        closeHandle(handle, [](auto) {});
+                        completion(*entries);
                     }
                 );
             };
