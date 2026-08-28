@@ -59,8 +59,10 @@ if(TERMIX_BUILD_APP)
     # que `termix_tests` l'atteigne — `termix_core` ne doit pas apprendre Qt pour autant, et une
     # bibliothèque intermédiaire fait respecter la règle mieux qu'un commentaire.
     add_library(termix_services
+        sftp/RemoteEditSession.cpp
         sftp/SFTPService.cpp
         sftp/SFTPTransport.cpp
+        sftp/TransferQueue.cpp
         ssh/ControlChannelRunner.cpp
         support/ProcessRunner.cpp
         support/SleepWatcher.cpp

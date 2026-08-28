@@ -273,10 +273,10 @@ redémarrage ✅, puis toutes les catégories vidées → la liste redevient pla
       contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
 - [x] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
       avec avancement et annulation, transferts de dossiers récursifs (9 cas)
-- [ ] `FileBrowserWidget` deux volets + `TransferQueue`
+- [~] `TransferQueue` fait (7 cas). **`FileBrowserWidget` deux volets à faire.**
 - [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
-- [ ] `RemoteEditSession` : `QFileSystemWatcher`, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit à trois
-      issues
+- [x] `RemoteEditSession` : `QFileSystemWatcher` réarmé, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit
+      à trois issues — les trois éprouvées contre un vrai serveur (7 cas)
 
 **Recette** : celle de J3.
 
@@ -1065,3 +1065,35 @@ sans interface : sa place est dans `termix_services`, comme `ProcessRunner` et `
 test qui en découle vérifie le **branchement** — sur une machine avec logind la connexion au signal
 doit réussir, ailleurs le repli doit être silencieux. La réception d'un vrai `PrepareForSleep`
 demande une suspension réelle et reste hors de portée d'une suite automatique.
+
+### 2026-08-28 — `RemoteEditSession` : réarmer la surveillance, et pourquoi
+
+`QFileSystemWatcher` cesse de suivre un chemin dès que le fichier disparaît — et un éditeur qui
+enregistre « proprement » (vim avec `backupcopy=no`, VS Code) n'écrit pas dans le fichier : il écrit
+à côté et renomme par-dessus. Sans réarmement après chaque événement, la deuxième sauvegarde passe
+inaperçue. C'est exactement le piège que la version macOS contourne en se réarmant sur `.delete` et
+`.rename`, avec un mécanisme différent et la même cause.
+
+Le conflit se détecte sur la **signature** que le serveur annonçait au téléchargement — taille et
+date de modification. Toute différence avant écriture veut dire que quelqu'un d'autre a écrit
+entre-temps, et les trois issues sont éprouvées séparément : écraser, reprendre la version du
+serveur, déposer une copie `.termix-<horodatage>` à côté sans rien toucher.
+
+**Un écart délibéré avec macOS** : `saveAsCopy` passe par `Uploading` avant `Saved`. La version Swift
+reste en « conflit » pendant l'envoi, ce qui ment sur un gros fichier — les deux autres issues
+affichent l'envoi, celle-là n'avait pas de raison de s'en dispenser.
+
+Les copies locales vivent dans `$XDG_CACHE_HOME/termix/remote-edit/<hôte>/<condensé>/<nom>`, et
+`Paths::cacheDirectory()` est **séparé** du dossier de configuration. C'est délibéré et ça nuance la
+note en tête de `Paths.hpp` : le dossier de configuration se copie d'une machine à l'autre, un cache
+non. Un dossier par fichier distant, avec le nom d'origine conservé — deux `config.yml` de deux
+serveurs ne doivent pas se recouvrir, et l'éditeur a besoin de l'extension pour colorer la syntaxe.
+
+### 2026-08-28 — `TransferQueue` : une annulation n'est pas une panne
+
+Le point qui méritait un test : quand on annule, le travail en cours finit par rendre une erreur
+« envoi annulé ». La laisser écrire l'état ferait apparaître un abandon volontaire comme un
+incident. La file fige donc l'état à `Cancelled` et ignore ce que le travail rapporte ensuite.
+
+L'avancement d'ensemble ne compte que ce qui tourne : sinon l'indicateur reculerait à chaque
+nouveau transfert ajouté à une file déjà pleine de succès.
