@@ -231,23 +231,28 @@ considérer L2 clos.
 
 ## L3 — Hôtes SSH et canal de contrôle
 
-- [~] `HostStore` fait (magasin, catégories, rebonds, `target()`, snapshot/adopt, 6 tests jumeaux) ;
-      **éditeur de fiche à faire**
+- [x] `HostStore` (magasin, catégories, rebonds, `target()`, snapshot/adopt, 6 tests jumeaux) et
+      `HostEditor` : fiche complète, réglages avancés repliés, validation par construction réelle de
+      la ligne de commande
 - [x] `ControlSocket` (`~/.termix/cm/`, `0700` vérifié à chaque usage, repli `/tmp`, limite
       `sun_path` 108) — 10 cas jumeaux de `ControlSocketTests.swift`
 - [x] `ControlChannel` : `probe`, `run`, `write`, `disconnect` — sur `ProcessRunner`/`QProcess`,
       4 cas jumeaux qui lancent un vrai `ssh` sans jamais toucher au réseau
 - [x] Dette L2→L3 : `TermixHost::forwardAgent` et `SSHCommandBuilder::requiresFreshControlMaster`
 - [x] `ProcessDirectory` par `/proc/<pid>/cwd` *(porté dès L0)*
+- [x] `SidebarWidget` : recherche `FuzzyMatch`, groupes par catégorie, menu contextuel complet,
+      ouverture d'une session SSH dans le pane courant
+- [x] Rouverture des cellules SSH d'un workspace (`GridController::setHostResolver`)
 - [ ] Détection de sortie, backoff, `cd` vers le dernier cwd connu
 - [ ] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux
 - [ ] Intégration shell, marquage production
 - [x] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
       `clearCategory()`, saisie normalisée à l'entrée du magasin (une catégorie d'espaces n'existe
       jamais)
-- [ ] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`), sous-menu du menu contextuel,
-      page « Catégories » des réglages (renommer, dissoudre — aucune fiche supprimée), et
-      groupement par catégorie des menus « Se connecter à… » et « Réassigner à… »
+- [~] Champ « Catégorie » dans l'éditeur de fiche (`QCompleter`) et sous-menu du menu contextuel :
+      faits. **Page « Catégories » des réglages** (renommer, dissoudre) et **groupement des menus
+      « Se connecter à… » / « Réassigner à… »** : à faire — `renameCategory` et `clearCategory`
+      existent déjà dans le magasin, il ne manque que la surface.
 
 **Recette** : socket en `0700`, `kill -9` du ssh → reconnexion ; suspension puis réveil →
 reconnexion immédiate. Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects, repli
@@ -805,3 +810,43 @@ Les rappels ne capturent **que l'endpoint**, jamais `this` : un `ControlChannel`
 qu'un `ssh` tourne encore ne doit pas laisser un pointeur pendant derrière lui. C'est ce qui permet
 au chaînage `run` → (code 255) → `probe` → « indisponible » de rester sûr sans compter sur la durée
 de vie de l'appelant.
+
+### 2026-08-28 — `GridController::start` ne prévenait personne
+
+Découvert en branchant la sidebar : ouvrir une session SSH dans une cellule qui en avait déjà une
+laissait le pane afficher du vide. `SessionManager::start` détruit la session précédente et la
+remplace, mais `GridController::start` n'émettait aucun signal — `GridWidget` ne relayait donc
+jamais, et `PaneWidget` gardait le terminal d'avant.
+
+Le défaut existait depuis L2 sans se voir : le seul chemin qui appelait `start` était le bouton
+« Nouveau shell local » du lanceur, qui enchaîne sur `controller_->focus(cellID_)` et provoquait le
+relayout **par ricochet**. Le `QPointer` posé le 2026-08-27 a changé le symptôme, pas la cause : au
+lieu d'un pointeur pendant, une case vide.
+
+Corrigé par un signal `sessionsChanged` distinct de `layoutChanged`, parce que c'est ce qui se passe
+vraiment : la grille n'a pas bougé, son contenu si. Écarté : réutiliser `layoutChanged`, qui aurait
+marché mais aurait menti sur la nature du changement et fait recalculer des géométries pour rien.
+
+### 2026-08-28 — Entrée liée explicitement dans la sidebar
+
+`QTreeWidget::itemActivated` suit la convention d'activation de la plateforme, et celle-ci ne retient
+pas toujours la touche Entrée — vérifié à l'écran : la sélection au clavier fonctionnait, Entrée ne
+déclenchait rien. Deux `QShortcut` (`Key_Return` et `Key_Enter`, portée
+`Qt::WidgetWithChildrenShortcut`) posent la liaison sans dépendre du style. Le double-clic continue
+de passer par `itemActivated`.
+
+Note de méthode pour la recette visuelle : `click at {x, y}` de `System Events` n'a **jamais** atteint
+la fenêtre, ni sur écran secondaire ni sur l'écran principal. La navigation au clavier ciblée sur le
+processus (`keystroke tab`, `key code 125`, `keystroke return`) marche de façon fiable. L'avertissement
+du 2026-08-06 tenait donc à l'envers de ce qu'on croyait : c'est le clic simulé qui est inutilisable,
+pas la frappe.
+
+### 2026-08-28 — Recette L3 partielle : ce qui reste à éprouver sur une vraie machine
+
+Vérifié ici : fiche → sidebar → `HostStore::target` → `SSHCommandBuilder` → `/usr/bin/ssh`, avec le
+port de la fiche, sur un hôte à port fermé (`127.0.0.1:1`) qui répond « Connection refused » dans le
+pane, dont l'en-tête prend le nom de l'hôte. `~/.termix/cm` créé en `0700`.
+
+Non éprouvé, faute d'hôte SSH sous la main : le multiplexage réel (maître vivant, `-O check`
+positif), le `kill -9` du `ssh` suivi de la reconnexion, et le réveil de veille. Ces trois-là
+attendent `SleepWatcher` et la détection de sortie de toute façon.
