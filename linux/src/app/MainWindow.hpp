@@ -3,7 +3,7 @@
 #include "app/GridController.hpp"
 #include "app/GridWidget.hpp"
 #include "app/LayoutStore.hpp"
-#include "app/SleepWatcher.hpp"
+#include "support/SleepWatcher.hpp"
 #include "ssh/HostStore.hpp"
 #include "app/WorkspaceStore.hpp"
 

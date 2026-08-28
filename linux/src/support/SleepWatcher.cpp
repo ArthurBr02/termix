@@ -1,4 +1,4 @@
-#include "app/SleepWatcher.hpp"
+#include "support/SleepWatcher.hpp"
 
 #include <QDBusConnection>
 

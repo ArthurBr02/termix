@@ -63,8 +63,9 @@ if(TERMIX_BUILD_APP)
         sftp/SFTPTransport.cpp
         ssh/ControlChannelRunner.cpp
         support/ProcessRunner.cpp
+        support/SleepWatcher.cpp
     )
-    target_link_libraries(termix_services PUBLIC termix_core Qt6::Core)
+    target_link_libraries(termix_services PUBLIC termix_core Qt6::Core Qt6::DBus)
     target_compile_options(termix_services PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
     )
@@ -79,7 +80,6 @@ if(TERMIX_BUILD_APP)
         app/MainWindow.cpp
         app/PaneWidget.cpp
         app/SessionManager.cpp
-        app/SleepWatcher.cpp
         app/WorkspaceStore.cpp
         terminal/PaneNotices.cpp
         terminal/Pty.cpp

@@ -1,5 +1,10 @@
 #include "terminal/XtermPalette.hpp"
 
+// libstdc++ ne les tire pas par transitivité, contrairement à libc++ : sans ça, `size_t` et
+// `uint8_t` nus ne compilent pas avec GCC.
+#include <cstddef>
+#include <cstdint>
+
 namespace termix {
 
 namespace {

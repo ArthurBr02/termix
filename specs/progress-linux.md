@@ -245,8 +245,8 @@ considérer L2 clos.
 - [x] Rouverture des cellules SSH d'un workspace (`GridController::setHostResolver`)
 - [x] Détection de sortie, backoff (1/2/4/8/15/30 s, 5 échecs puis arrêt), `cd` vers le dernier
       cwd connu rejoué dans la commande distante
-- [x] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux **(non éprouvé : pas de bus
-      système sur la machine de développement)**
+- [x] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux — **branchement vérifié sur une
+      vraie machine Linux avec logind** (`SleepWatcherTests`)
 - [x] Marquage production (bordure rouge 2 px permanente, en-tête teinté, gras dans la sidebar) et
       feuille d'intégration shell (`ShellIntegrationDialog`, commande insérée sans être validée)
 - [x] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
@@ -261,16 +261,18 @@ un hôte SSH joignable : le multiplexage avec un maître vivant (`-O check` posi
 `ssh` suivi de la reconnexion, et la suspension/réveil par `SleepWatcher`. Tout le reste est vérifié
 à l'écran — voir les entrées du journal des 27 et 28 août.
 
-**Recette** : socket en `0700` ✅, `kill -9` du ssh → reconnexion ⏳, suspension puis réveil →
-reconnexion immédiate ⏳. Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects ✅,
-repli qui survit à un redémarrage ✅, puis toutes les catégories vidées → la liste redevient plate ✅.
+**Recette** : socket en `0700` ✅, multiplexage réel avec un maître vivant ✅ *(vérifié en VM et
+maintenant en CI)*, `kill -9` du ssh → reconnexion ⏳ *(le backoff est éprouvé, pas le `kill -9`)*,
+suspension puis réveil → branchement logind vérifié ✅, réception d'un vrai `PrepareForSleep` ⏳.
+Deux hôtes rangés dans « Acme », un laissé libre : groupes corrects ✅, repli qui survit à un
+redémarrage ✅, puis toutes les catégories vidées → la liste redevient plate ✅.
 
 ## L4 — SFTP, transferts, édition distante
 
 - [x] `SFTPTransport` sur `QProcess` (`ssh -s <hôte> sftp`), réassemblage du flux — éprouvé
       contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
-- [~] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
-      avec avancement — faits et éprouvés (6 cas). **Transferts de dossiers récursifs à faire.**
+- [x] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
+      avec avancement et annulation, transferts de dossiers récursifs (9 cas)
 - [ ] `FileBrowserWidget` deux volets + `TransferQueue`
 - [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
 - [ ] `RemoteEditSession` : `QFileSystemWatcher`, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit à trois
@@ -1017,3 +1019,49 @@ fichiers dans l'ordre naturel : `.caché` est un fichier, il se range donc avec 
 contrairement à ce que la première écriture attendait. C'est le second cas de la session après
 `NaturalOrder` — les tests écrits d'après une intuition de l'ordre attendu, plutôt que d'après la
 règle énoncée, se trompent dans le même sens.
+
+### 2026-08-28 — La VM OrbStack, et ce que la première compilation Linux a trouvé
+
+Tout le port avait été écrit et éprouvé sur un Mac, avec Qt de Homebrew et libc++. La première
+compilation sur une vraie machine Linux (Ubuntu 25.10, GCC 15, Qt 6.9.2, dans une VM OrbStack) a
+échoué **immédiatement** : `terminal/XtermPalette.cpp` employait `size_t` et `uint8_t` nus. libc++
+les tire par transitivité, libstdc++ non. Le fichier date de L1 et personne ne l'avait vu — il
+n'était pas dans le chemin de compilation de la CI au moment où elle est passée.
+
+Deux avertissements `-Wformat-truncation` de GCC ensuite, sur `Iso8601.cpp` et
+`CronExpressionTests.cpp` : le compilateur ne sait pas borner `tm_year`, donc un tampon de 32 octets
+lui paraît juste. Passés à 64 — le coût est nul et la compilation redevient silencieuse, ce qui est
+la seule façon de garder les avertissements utiles.
+
+Leçon : **compiler sur les deux plateformes est un test à part entière**. Le partage de fichiers
+d'OrbStack n'ayant pas exposé le dossier du Mac, les sources sont recopiées dans la VM par `rsync`
+via `~/OrbStack/ubuntu/home/arthur/` ; le dossier de compilation reste côté VM.
+
+### 2026-08-28 — La thèse du projet, enfin éprouvée pour de vrai
+
+`SSHIntegrationTests.cpp` monte un maître de multiplexage **avec les options de Termix**
+(`SSHCommandBuilder::multiplexingOptions`, pas des options inventées pour le test) vers un `sshd`
+local, puis vérifie ce que le projet promet depuis le premier jour :
+
+- le canal de contrôle trouve le maître (`-O check` positif) ;
+- une commande y passe et rend la sortie du serveur ;
+- **le SFTP se greffe sur cette connexion** et liste `/` ;
+- un aller-retour de 70 Kio traverse le multiplexage ;
+- **sans maître vivant, le canal *et* le SFTP refusent** au lieu d'ouvrir une connexion neuve.
+
+Ce dernier point est la règle non négociable — une connexion de secours rejouerait la 2FA ou ferait
+clignoter une clé FIDO sur un simple clic. Elle était jusqu'ici garantie par le
+`ProxyCommand=/usr/bin/false` de `controlEndpoint` et par les tests de `ControlChannel`, qui ne
+prouvaient que l'échec, jamais le succès symétrique. Les deux sont maintenant vérifiés côte à côte.
+
+La CI installe `openssh-server` et monte un `ssh localhost` sans mot de passe : ces suites y tournent
+au lieu de s'y sauter. La recette de L3 et L4 devient un invariant vérifié à chaque commit plutôt
+qu'une note dans ce journal.
+
+### 2026-08-28 — `SleepWatcher` déplacé dans `support/`
+
+Il était dans `app/`, donc dans `termix_app`, donc hors de portée de `termix_tests`. Or c'est du Qt
+sans interface : sa place est dans `termix_services`, comme `ProcessRunner` et `ControlChannel`. Le
+test qui en découle vérifie le **branchement** — sur une machine avec logind la connexion au signal
+doit réussir, ailleurs le repli doit être silencieux. La réception d'un vrai `PrepareForSleep`
+demande une suspension réelle et reste hors de portée d'une suite automatique.

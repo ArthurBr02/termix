@@ -44,7 +44,8 @@ std::string text(std::time_t moment, const std::string& zone) {
     const TzGuard guard(zone);
     std::tm local{};
     localtime_r(&moment, &local);
-    char buffer[32];
+    // 64 et non 32 : GCC ne sait pas borner `tm_year` et avertit d'une troncature possible.
+    char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d", local.tm_year + 1900, local.tm_mon + 1,
                   local.tm_mday, local.tm_hour, local.tm_min);
     return buffer;

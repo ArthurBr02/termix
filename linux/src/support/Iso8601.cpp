@@ -8,7 +8,8 @@ namespace termix {
 std::string Iso8601::format(std::time_t unixSeconds) {
     std::tm parts{};
     gmtime_r(&unixSeconds, &parts);
-    char buffer[32];
+    // 64 et non 32 : GCC ne sait pas borner `tm_year` et avertit d'une troncature possible.
+    char buffer[64];
     std::snprintf(
         buffer, sizeof(buffer), "%04d-%02d-%02dT%02d:%02d:%02dZ", parts.tm_year + 1900, parts.tm_mon + 1,
         parts.tm_mday, parts.tm_hour, parts.tm_min, parts.tm_sec

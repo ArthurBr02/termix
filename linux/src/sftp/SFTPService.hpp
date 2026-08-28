@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QPointer>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -64,6 +65,10 @@ public:
     /// Avancement entre 0 et 1.
     using Progress = std::function<void(double)>;
 
+    /// Jeton d'annulation, consulté **entre deux morceaux** — c'est là que macOS place son
+    /// `Task.checkCancellation()`. `nullptr` vaut « pas d'annulation possible ».
+    using CancelToken = std::shared_ptr<std::atomic_bool>;
+
     [[nodiscard]] static Result<std::unique_ptr<SFTPService>, SSHCommandBuilder::BuildError> create(
         const TermixHost& host, const std::string& controlPath, QObject* parent = nullptr
     );
@@ -86,10 +91,29 @@ public:
     void disconnect();
 
     void upload(
-        const std::string& localPath, const std::string& remotePath, Progress progress, Reply<void> completion
+        const std::string& localPath, const std::string& remotePath,
+        Progress progress, Reply<void> completion, CancelToken cancel = nullptr
     );
     void download(
-        const std::string& remotePath, const std::string& localPath, Progress progress, Reply<void> completion
+        const std::string& remotePath, const std::string& localPath,
+        Progress progress, Reply<void> completion, CancelToken cancel = nullptr
+    );
+
+    /// Envoie un dossier avec son contenu. Les dossiers déjà présents ne sont pas une erreur.
+    void uploadDirectory(
+        const std::string& localPath, const std::string& remotePath,
+        Progress progress, Reply<void> completion, CancelToken cancel = nullptr
+    );
+
+    /// Reçoit un dossier avec son contenu.
+    ///
+    /// L'arborescence distante est parcourue **en largeur** plutôt qu'en profondeur récursive : on
+    /// connaît ainsi le nombre de fichiers avant de commencer, donc l'avancement veut dire quelque
+    /// chose. Un dossier illisible est sauté, pas fatal — c'est fréquent sous un compte non
+    /// privilégié, et abandonner tout le transfert pour ça serait absurde.
+    void downloadDirectory(
+        const std::string& remotePath, const std::string& localPath,
+        Progress progress, Reply<void> completion, CancelToken cancel = nullptr
     );
 
 private:
@@ -103,6 +127,9 @@ private:
         const std::function<void(QPointer<SFTPTransport>)>& body,
         const std::function<void(ServiceError)>& onError
     );
+    /// Chemins relatifs d'une arborescence locale, dossiers compris, parents avant enfants.
+    [[nodiscard]] static std::vector<std::string> walk(const std::string& root);
+
     /// Traduit une erreur de transport, et oublie le transport quand la session est tombée.
     [[nodiscard]] ServiceError translate(const SFTPTransport::TransportError& error);
 

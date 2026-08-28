@@ -11,6 +11,9 @@ namespace termix {
 /// réseau vient de revenir, autant réessayer tout de suite.
 ///
 /// Absence de bus système = repli silencieux. Le backoff prend alors le relais, plus lentement.
+///
+/// Rangé dans `support/` et non `app/` : c'est du Qt sans interface, donc sa place est dans
+/// `termix_services`, la seule cible que `termix_tests` peut atteindre.
 class SleepWatcher : public QObject {
     Q_OBJECT
 

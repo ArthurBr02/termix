@@ -199,6 +199,78 @@ TEST_CASE("Créer, renommer, changer les droits, supprimer", "[SFTPService]") {
     fs::remove_all(directory);
 }
 
+TEST_CASE("Un dossier s'envoie avec son contenu, sous-dossiers compris", "[SFTPService]") {
+    REQUIRE_SFTP_SERVER();
+    const auto root = temporaryDirectory();
+    const auto source = root / "source";
+    fs::create_directories(source / "sous" / "profond");
+    std::ofstream(source / "a.txt") << "un";
+    std::ofstream(source / "sous" / "b.txt") << "deux";
+    std::ofstream(source / "sous" / "profond" / "c.txt") << "trois";
+
+    const auto target = (root / "cible").string();
+    SFTPService service("test", server, {});
+
+    std::vector<double> steps;
+    REQUIRE(waitFor<Result<void, SFTPService::ServiceError>>([&](auto done) {
+                service.uploadDirectory(
+                    source.string(), target, [&steps](double value) { steps.push_back(value); }, done
+                );
+            }).ok());
+
+    REQUIRE(fs::exists(target + "/a.txt"));
+    REQUIRE(fs::exists(target + "/sous/b.txt"));
+    REQUIRE(fs::exists(target + "/sous/profond/c.txt"));
+    REQUIRE(fs::file_size(target + "/sous/profond/c.txt") == 5);
+    REQUIRE(steps.back() == 1.0);
+    fs::remove_all(root);
+}
+
+TEST_CASE("Un dossier se reçoit avec son contenu", "[SFTPService]") {
+    REQUIRE_SFTP_SERVER();
+    const auto root = temporaryDirectory();
+    const auto remote = root / "distant";
+    fs::create_directories(remote / "sous");
+    std::ofstream(remote / "a.txt") << "un";
+    std::ofstream(remote / "sous" / "b.txt") << "deux";
+
+    const auto local = (root / "local").string();
+    SFTPService service("test", server, {});
+
+    std::vector<double> steps;
+    REQUIRE(waitFor<Result<void, SFTPService::ServiceError>>([&](auto done) {
+                service.downloadDirectory(
+                    remote.string(), local, [&steps](double value) { steps.push_back(value); }, done
+                );
+            }).ok());
+
+    REQUIRE(fs::exists(local + "/a.txt"));
+    REQUIRE(fs::exists(local + "/sous/b.txt"));
+    REQUIRE(fs::file_size(local + "/sous/b.txt") == 4);
+    REQUIRE(steps.back() == 1.0);
+    fs::remove_all(root);
+}
+
+TEST_CASE("Un dossier vide se reçoit quand même, sans avancement à rebours", "[SFTPService]") {
+    REQUIRE_SFTP_SERVER();
+    const auto root = temporaryDirectory();
+    const auto remote = root / "vide";
+    fs::create_directories(remote);
+    const auto local = (root / "recu").string();
+
+    SFTPService service("test", server, {});
+    std::vector<double> steps;
+    REQUIRE(waitFor<Result<void, SFTPService::ServiceError>>([&](auto done) {
+                service.downloadDirectory(
+                    remote.string(), local, [&steps](double value) { steps.push_back(value); }, done
+                );
+            }).ok());
+
+    REQUIRE(fs::is_directory(local));
+    REQUIRE(steps == std::vector<double>{1.0});
+    fs::remove_all(root);
+}
+
 TEST_CASE("Une erreur du serveur devient un message présentable", "[SFTPService]") {
     REQUIRE_SFTP_SERVER();
     SFTPService service("web-01", server, {});
