@@ -267,7 +267,8 @@ repli qui survit à un redémarrage ✅, puis toutes les catégories vidées →
 
 ## L4 — SFTP, transferts, édition distante
 
-- [ ] `SftpTransport` sur `QProcess` (`ssh -s <hôte> sftp`), réassemblage du flux
+- [x] `SFTPTransport` sur `QProcess` (`ssh -s <hôte> sftp`), réassemblage du flux — éprouvé
+      contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
 - [ ] `SftpService` : list, read/write, mkdir, realpath, rename, remove, chmod
 - [ ] `FileBrowserWidget` deux volets + `TransferQueue`
 - [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
@@ -963,3 +964,25 @@ fichier.
 Limite assumée : le repli d'accents couvre le supplément Latin-1, pas l'Unicode entier. Une vraie
 collation demanderait ICU ou `QCollator`, or ces magasins doivent rester sans Qt pour que
 `termix_tests` les atteigne.
+
+### 2026-08-28 — Éprouver le SFTP sans serveur : `sftp-server` en direct
+
+`SFTPWireTests` couvre l'encodage des trames, pas le dialogue. Et monter un serveur SSH pour tester
+le transport aurait été disproportionné — sans compter qu'il faudrait le refaire sur chaque machine
+de développement et en CI.
+
+`sftp-server` d'OpenSSH parle **exactement** le protocole qui circule derrière `ssh -s hôte sftp` :
+c'est le même binaire, à l'autre bout. Le lancer en local, sur stdin/stdout, éprouve donc le
+transport entier — négociation de version, réassemblage du flux, pagination des `READDIR`,
+découpage en morceaux de 32 Kio, statuts d'erreur — sans réseau, sans authentification et sans rien
+à installer.
+
+D'où un **second constructeur** qui prend un exécutable et ses arguments au lieu d'un
+`ControlEndpoint`. Ce n'est pas une couture creusée pour les tests : c'est la reconnaissance que le
+transport ne dépend pas de `ssh`, seulement d'un couple de tuyaux qui parle SFTP v3. La suite se
+saute d'elle-même quand le binaire est introuvable, et connaît les quatre emplacements habituels
+(macOS/Fedora, Debian/Ubuntu, Arch, ancienne Fedora).
+
+Ce que ça a rapporté tout de suite : la boucle de pagination (300 fichiers, plusieurs `READDIR`) et
+le découpage (100 Kio, quatre morceaux) sont vérifiés contre un vrai serveur, pas contre une idée de
+ce qu'un serveur ferait.
