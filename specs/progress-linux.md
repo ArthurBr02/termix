@@ -240,8 +240,9 @@ considérer L2 clos.
       4 cas jumeaux qui lancent un vrai `ssh` sans jamais toucher au réseau
 - [x] Dette L2→L3 : `TermixHost::forwardAgent` et `SSHCommandBuilder::requiresFreshControlMaster`
 - [x] `ProcessDirectory` par `/proc/<pid>/cwd` *(porté dès L0)*
-- [x] `SidebarWidget` : recherche `FuzzyMatch`, groupes par catégorie, menu contextuel complet,
-      ouverture d'une session SSH dans le pane courant
+- [x] `SidebarWidget` : quatre sections (Workspaces, Hôtes, Dispositions, Problèmes) repliables et
+      persistées, recherche `FuzzyMatch` sur toutes, menus contextuels par section. La section
+      Snippets arrive avec L5.
 - [x] Rouverture des cellules SSH d'un workspace (`GridController::setHostResolver`)
 - [x] Détection de sortie, backoff (1/2/4/8/15/30 s, 5 échecs puis arrêt), `cd` vers le dernier
       cwd connu rejoué dans la commande distante
@@ -1126,3 +1127,31 @@ Transferts par la file, dans les deux sens, fichiers et dossiers.
 Le rafraîchissement des deux volets attend que la file **se vide**, et non chaque fichier : déposer
 trente fichiers ne doit pas relister le dossier trente fois. Un seul minuteur à la fois, d'où le
 drapeau `refreshPending_`.
+
+### 2026-08-28 — L3 avait été déclaré terminé avec une sidebar amputée
+
+Signalé par Arthur en comparant avec macOS : `SidebarView.swift` a **cinq** sections — Workspaces,
+Hôtes, Snippets, Dispositions, Problèmes — et la version Linux n'en avait qu'une. L'entrée du
+2026-08-06 disait pourtant que la vraie sidebar viendrait en L3 et « remplacera probablement ces
+dialogues plutôt que de coexister avec eux », en parlant des deux dialogues du menu Fichier sortis
+en L2. Ni la lecture du plan ni celle du journal n'ont suffi : c'est la comparaison fichier à
+fichier qui a montré le trou.
+
+Corrigé : quatre sections sur cinq (Snippets appartient à L5, avec son magasin), repliables, l'état
+de repli persisté dans `collapsedSidebarSections` de `preferences.json` — le même champ, avec les
+mêmes identifiants `hosts:<catégorie>` que macOS, donc un dossier de configuration copié d'une
+machine à l'autre retrouve ses sections dans le même état. La recherche filtre **toutes** les
+sections et les ouvre toutes pendant qu'elle est active : un résultat caché dans une section repliée
+n'existe pas pour l'utilisateur.
+
+Les deux dialogues « Ouvrir une disposition… / un workspace… » du menu Fichier sont supprimés, comme
+prévu. Un workspace qui référence un hôte disparu se signale dans la liste avant d'être ouvert,
+plutôt qu'après.
+
+`PreferencesStore` est monté en avance sur L5 pour ça : seul le repli des sections y est branché,
+les règles de `DangerGuard` et l'apparence du terminal attendent leur jalon.
+
+**Leçon de méthode** : cocher un jalon sur la foi de sa liste dans le plan ne suffit pas. La liste
+de L3 disait « `HostStore` + éditeur de fiche » sans détailler les sections, et le reste du travail
+avait l'air complet. Une comparaison mécanique des fichiers macOS sans équivalent Linux aurait
+attrapé ça tout de suite — elle est désormais dans la recette de parité.

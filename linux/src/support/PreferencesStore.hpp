@@ -1,18 +1,17 @@
 #pragma once
 
+#include "support/JsonStore.hpp"
 #include "terminal/DangerGuard.hpp"
 
 #include <nlohmann/json_fwd.hpp>
 
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace termix {
 
 /// Contenu de `preferences.json`.
-///
-/// Seul le document est porté ici : le magasin (`PreferencesStore` côté Swift, chargement,
-/// fusion des règles livrées, sauvegarde) arrive avec le reste de l'interface, en L5.
 struct PreferencesDocument {
     static constexpr const char* filename = "preferences.json";
     static constexpr int currentSchemaVersion = 1;
@@ -26,5 +25,30 @@ struct PreferencesDocument {
 
 void to_json(nlohmann::json& json, const PreferencesDocument& document);
 void from_json(const nlohmann::json& json, PreferencesDocument& document);
+
+/// Les préférences de l'application.
+///
+/// Porté ici parce que la barre latérale en a besoin dès L3 pour retenir ses sections repliées ; le
+/// reste (règles de `DangerGuard`, apparence du terminal) le rejoindra en L5.
+class PreferencesStore {
+public:
+    explicit PreferencesStore(JsonStore store = JsonStore());
+
+    void load();
+
+    [[nodiscard]] const PreferencesDocument& document() const { return document_; }
+    [[nodiscard]] const std::optional<std::string>& lastError() const { return lastError_; }
+
+    [[nodiscard]] bool isSectionCollapsed(const std::string& identifier) const;
+    void setSectionCollapsed(const std::string& identifier, bool collapsed);
+
+private:
+    void persist();
+
+    JsonStore store_;
+    PreferencesDocument document_;
+    std::optional<std::string> lastError_;
+    bool hasLoaded_ = false;
+};
 
 }  // namespace termix

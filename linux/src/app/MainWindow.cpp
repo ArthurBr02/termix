@@ -31,6 +31,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <ranges>
 
 namespace termix {
 
@@ -41,6 +42,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     layoutStore_.load();
     workspaceStore_.load();
     hostStore_.load();
+    preferencesStore_.load();
 
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
@@ -72,7 +74,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     stack_ = new QStackedWidget(central);
 
-    sidebar_ = new SidebarWidget(hostStore_, central);
+    sidebar_ = new SidebarWidget(hostStore_, workspaceStore_, layoutStore_, preferencesStore_, central);
     connect(sidebar_, &SidebarWidget::connectRequested, this, &MainWindow::connectToHost);
     connect(sidebar_, &SidebarWidget::connectInNewPaneRequested, this, [this](const Uuid& hostID) {
         const int index = currentIndex();
@@ -82,6 +84,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(sidebar_, &SidebarWidget::controlMasterRenewalRequired, this, &MainWindow::renewControlMaster);
     connect(sidebar_, &SidebarWidget::fileBrowserRequested, this, &MainWindow::showFileBrowser);
+    connect(sidebar_, &SidebarWidget::workspaceOpenRequested, this, [this](const Uuid& id) {
+        openWorkspaceByID(id, false);
+    });
+    connect(sidebar_, &SidebarWidget::workspaceOpenInTabRequested, this, [this](const Uuid& id) {
+        openWorkspaceByID(id, true);
+    });
+    connect(sidebar_, &SidebarWidget::workspaceReplaceRequested, this, &MainWindow::replaceWorkspace);
+    connect(sidebar_, &SidebarWidget::layoutApplyRequested, this, &MainWindow::applyLayout);
+    connect(&workspaceStore_, &WorkspaceStore::workspacesChanged, sidebar_, &SidebarWidget::refresh);
 
     splitter_ = new QSplitter(Qt::Horizontal, central);
     splitter_->addWidget(sidebar_);
@@ -188,89 +199,6 @@ void MainWindow::openWorkspace(const Workspace& workspace) {
 
 void MainWindow::openLayout(const GridLayout& layout) { newTab(layout); }
 
-namespace {
-
-/// Une ligne de la liste : vignette à gauche, nom et compte de panes à droite.
-QWidget* buildLayoutRow(const GridLayout& layout, QWidget* parent) {
-    auto* row = new QWidget(parent);
-    auto* rowLayout = new QHBoxLayout(row);
-    auto* thumbnail = new LayoutThumbnail(layout, row);
-    thumbnail->setFixedSize(64, 40);
-    rowLayout->addWidget(thumbnail);
-    auto* label = new QLabel(
-        QString("%1 — %2 panes").arg(QString::fromStdString(layout.name)).arg(layout.cells.size()), row
-    );
-    rowLayout->addWidget(label, 1);
-    return row;
-}
-
-}  // namespace
-
-void MainWindow::showOpenLayoutDialog() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Dispositions enregistrées");
-    dialog.resize(360, 320);
-    auto* dialogLayout = new QVBoxLayout(&dialog);
-
-    auto* list = new QListWidget(&dialog);
-    for (const auto& layout : layoutStore_.layouts()) {
-        auto* item = new QListWidgetItem(list);
-        item->setData(Qt::UserRole, QString::fromStdString(layout.id.string()));
-        item->setSizeHint(QSize(0, 48));
-        list->addItem(item);
-        list->setItemWidget(item, buildLayoutRow(layout, list));
-    }
-    dialogLayout->addWidget(list);
-
-    auto* buttons = new QDialogButtonBox(&dialog);
-    buttons->addButton("Annuler", QDialogButtonBox::RejectRole);
-    buttons->addButton("Ouvrir", QDialogButtonBox::AcceptRole);
-    dialogLayout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &dialog, &QDialog::accept);
-
-    if (dialog.exec() != QDialog::Accepted) return;
-    const auto* item = list->currentItem();
-    if (!item) return;
-    const auto id = Uuid::parse(item->data(Qt::UserRole).toString().toStdString());
-    if (!id) return;
-    const auto it = std::ranges::find_if(layoutStore_.layouts(), [&](const GridLayout& l) { return l.id == *id; });
-    if (it != layoutStore_.layouts().end()) openLayout(*it);
-}
-
-void MainWindow::showOpenWorkspaceDialog() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Workspaces enregistrés");
-    dialog.resize(360, 320);
-    auto* dialogLayout = new QVBoxLayout(&dialog);
-
-    auto* list = new QListWidget(&dialog);
-    for (const auto& workspace : workspaceStore_.workspaces()) {
-        auto* item = new QListWidgetItem(list);
-        item->setData(Qt::UserRole, QString::fromStdString(workspace.id.string()));
-        item->setSizeHint(QSize(0, 48));
-        list->addItem(item);
-        list->setItemWidget(item, buildLayoutRow(workspace.layout, list));
-    }
-    dialogLayout->addWidget(list);
-
-    auto* buttons = new QDialogButtonBox(&dialog);
-    buttons->addButton("Annuler", QDialogButtonBox::RejectRole);
-    buttons->addButton("Ouvrir", QDialogButtonBox::AcceptRole);
-    dialogLayout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(list, &QListWidget::itemDoubleClicked, &dialog, &QDialog::accept);
-
-    if (dialog.exec() != QDialog::Accepted) return;
-    const auto* item = list->currentItem();
-    if (!item) return;
-    const auto id = Uuid::parse(item->data(Qt::UserRole).toString().toStdString());
-    if (!id) return;
-    if (const auto* workspace = workspaceStore_.find(*id)) openWorkspace(*workspace);
-}
-
 void MainWindow::setupMenu() {
     auto* file = menuBar()->addMenu("Fichier");
     file->addAction("Nouvel onglet", QKeySequence("Ctrl+Shift+N"), this, [this] { newTab(); });
@@ -281,9 +209,6 @@ void MainWindow::setupMenu() {
     file->addAction(
         "Enregistrer le workspace…", QKeySequence("Ctrl+Shift+Alt+S"), this, [this] { saveWorkspace(); }
     );
-    file->addSeparator();
-    file->addAction("Ouvrir une disposition…", this, [this] { showOpenLayoutDialog(); });
-    file->addAction("Ouvrir un workspace…", this, [this] { showOpenWorkspaceDialog(); });
 
     auto* hosts = menuBar()->addMenu("Hôtes");
     hosts->addAction("Nouvel hôte…", QKeySequence("Ctrl+Shift+H"), sidebar_, &SidebarWidget::addHost);
@@ -305,6 +230,42 @@ void MainWindow::setupMenu() {
         shellIntegration->setEnabled(!focusedRemoteSessionName().isEmpty());
     });
     hosts->addAction("Réglages…", QKeySequence("Ctrl+Shift+,"), this, [this] { showPreferences(); });
+}
+
+void MainWindow::applyLayout(const Uuid& layoutID) {
+    const auto& all = layoutStore_.layouts();
+    const auto it = std::ranges::find_if(all, [&](const GridLayout& l) { return l.id == layoutID; });
+    if (it == all.end()) return;
+    newTab(*it);
+}
+
+void MainWindow::openWorkspaceByID(const Uuid& workspaceID, bool inNewTab) {
+    const auto* workspace = workspaceStore_.find(workspaceID);
+    if (!workspace) return;
+
+    // « Ouvrir ici » réutilise l'onglet courant plutôt que d'en empiler un : c'est ce qu'on attend
+    // d'un double-clic sur un workspace quand on en essaie plusieurs.
+    if (!inNewTab && currentIndex() >= 0) {
+        auto& tab = tabs_[static_cast<size_t>(currentIndex())];
+        tab.controller->open(*workspace);
+        workspaceStore_.markOpened(workspace->id);
+        updateTabTitle(currentIndex());
+        return;
+    }
+    openWorkspace(*workspace);
+}
+
+void MainWindow::replaceWorkspace(const Uuid& workspaceID) {
+    const int index = currentIndex();
+    if (index < 0) return;
+    const auto* existing = workspaceStore_.find(workspaceID);
+    if (!existing) return;
+
+    auto& tab = tabs_[static_cast<size_t>(index)];
+    const auto captured = tab.controller->captureWorkspace(QString::fromStdString(existing->name), *existing);
+    workspaceStore_.save(captured);
+    tab.controller->adopt(captured);
+    updateTabTitle(index);
 }
 
 void MainWindow::showPreferences() {

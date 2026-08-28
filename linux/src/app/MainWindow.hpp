@@ -3,9 +3,10 @@
 #include "app/GridController.hpp"
 #include "app/GridWidget.hpp"
 #include "app/LayoutStore.hpp"
-#include "support/SleepWatcher.hpp"
-#include "ssh/HostStore.hpp"
 #include "app/WorkspaceStore.hpp"
+#include "ssh/HostStore.hpp"
+#include "support/PreferencesStore.hpp"
+#include "support/SleepWatcher.hpp"
 
 #include <QMainWindow>
 
@@ -55,10 +56,11 @@ private:
     void saveWorkspace();
     void openWorkspace(const Workspace& workspace);
     void openLayout(const GridLayout& layout);
-    void showOpenLayoutDialog();
-    void showOpenWorkspaceDialog();
     void setupMenu();
     void applyPalette();
+    void applyLayout(const Uuid& layoutID);
+    void openWorkspaceByID(const Uuid& workspaceID, bool inNewTab);
+    void replaceWorkspace(const Uuid& workspaceID);
     void connectToHost(const Uuid& hostID);
     /// Tue le maître de multiplexage : les sessions ouvertes tombent et se rouvrent d'elles-mêmes
     /// avec les nouvelles options. Sans ça, décocher le transfert d'agent n'aurait d'effet qu'après
@@ -74,6 +76,7 @@ private:
     LayoutStore layoutStore_;
     WorkspaceStore workspaceStore_;
     HostStore hostStore_;
+    PreferencesStore preferencesStore_;
     SleepWatcher sleepWatcher_;
     QTabBar* tabBar_;
     QFrame* tabRowSeparator_ = nullptr;
