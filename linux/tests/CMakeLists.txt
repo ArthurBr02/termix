@@ -19,6 +19,7 @@ add_executable(termix_tests
     HostStoreTests.cpp
     Iso8601Tests.cpp
     JsonStoreTests.cpp
+    NaturalOrderTests.cpp
     Osc7ParserTests.cpp
     PathsTests.cpp
     ProcessDirectoryTests.cpp

@@ -2,6 +2,7 @@
 
 #include "ssh/ControlSocket.hpp"
 #include "support/Iso8601.hpp"
+#include "support/NaturalOrder.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -106,7 +107,7 @@ void HostStore::setProduction(bool isProduction, const Uuid& id) {
 }
 
 std::vector<std::string> HostStore::categories() const {
-    std::set<std::string> unique;
+    std::set<std::string, decltype(&NaturalOrder::less)> unique(&NaturalOrder::less);
     for (const auto& host : hosts_) {
         if (host.category && !host.category->empty()) unique.insert(*host.category);
     }
@@ -226,7 +227,9 @@ void HostStore::adopt(HostsDocument document) {
 }
 
 void HostStore::sort() {
-    std::ranges::sort(hosts_, [](const TermixHost& a, const TermixHost& b) { return a.name < b.name; });
+    std::ranges::sort(hosts_, [](const TermixHost& a, const TermixHost& b) {
+        return NaturalOrder::less(a.name, b.name);
+    });
 }
 
 void HostStore::persist() {

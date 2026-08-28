@@ -1,6 +1,7 @@
 #include "app/WorkspaceStore.hpp"
 
 #include "support/Iso8601.hpp"
+#include "support/NaturalOrder.hpp"
 
 #include <algorithm>
 #include <ctime>
@@ -85,7 +86,9 @@ void WorkspaceStore::adopt(WorkspacesDocument document) {
 }
 
 void WorkspaceStore::sort() {
-    std::ranges::sort(workspaces_, [](const Workspace& a, const Workspace& b) { return a.name < b.name; });
+    std::ranges::sort(workspaces_, [](const Workspace& a, const Workspace& b) {
+        return NaturalOrder::less(a.name, b.name);
+    });
 }
 
 void WorkspaceStore::persist() {

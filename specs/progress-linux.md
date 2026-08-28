@@ -938,3 +938,28 @@ sur cette machine. `click at {x, y}` de `System Events` n'atteint pas la fenêtr
 les chemins que ces entrées appellent, pris séparément : `connectHost` à l'écran, `GridEngine::split`
 et `ControlChannel::run` par leurs suites, `setCategory`/`setProduction`/`remove` par
 `HostStoreTests`. Le câblage du menu, lui, sera confirmé au premier clic sur une vraie machine.
+
+### 2026-08-28 — `NaturalOrder` : la dette de tri soldée aux trois endroits
+
+Signalée le 2026-08-27 : les magasins triaient sur `std::string::operator<`, donc « srv10 » avant
+« srv2 » et les capitales avant les minuscules, là où macOS emploie `localizedStandardCompare`.
+`support/NaturalOrder` rend les trois propriétés qui comptent — casse ignorée, accents repliés,
+chiffres lus comme des nombres — et sert à `HostStore` (hôtes **et** catégories) comme à
+`WorkspaceStore`. `LayoutStore` ne trie ni ici ni là-bas : il garde l'ordre d'insertion, la parité
+est déjà bonne.
+
+**Le contrat est en deux temps**, et c'est ce que la première écriture des tests avait raté : la
+comparaison principale ignore casse et accents, puis les octets bruts départagent ce qu'elle laisse
+à égalité. Sans ce second temps l'ordre ne serait pas total et `std::ranges::sort` rendrait un
+résultat dépendant de l'ordre d'entrée — ce qui, pour une liste rechargée depuis un JSON, veut dire
+un affichage qui bouge sans raison. Les premiers tests demandaient simultanément
+`compare("Acme", "acme") == 0` et « l'ordre est total » : contradictoire. C'est la suite qui était
+fausse, pas le code.
+
+Pas de jumelle Swift : `localizedStandardCompare` vient de Foundation, il n'y a rien à éprouver
+d'une fonction du système. Première suite Linux sans miroir — l'écart est voulu et se lit en tête du
+fichier.
+
+Limite assumée : le repli d'accents couvre le supplément Latin-1, pas l'Unicode entier. Une vraie
+collation demanderait ICU ou `QCollator`, or ces magasins doivent rester sans Qt pour que
+`termix_tests` les atteigne.

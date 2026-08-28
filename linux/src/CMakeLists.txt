@@ -29,6 +29,7 @@ add_library(termix_core
     support/FuzzyMatch.cpp
     support/Iso8601.cpp
     support/JsonStore.cpp
+    support/NaturalOrder.cpp
     support/Paths.cpp
     support/PreferencesStore.cpp
     support/Result.cpp
