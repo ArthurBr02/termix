@@ -67,6 +67,7 @@ private:
     void toggleSidebar();
     void showPreferences();
     void showShellIntegration();
+    void showFileBrowser(const Uuid& hostID);
     /// Nom de la session distante focalisée, vide si le pane est local ou vide.
     [[nodiscard]] QString focusedRemoteSessionName() const;
 

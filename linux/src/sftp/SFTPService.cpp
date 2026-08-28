@@ -58,6 +58,12 @@ Result<std::unique_ptr<SFTPService>, SSHCommandBuilder::BuildError> SFTPService:
     return std::unique_ptr<SFTPService>(new SFTPService(host.name, endpoint.value(), parent));
 }
 
+std::unique_ptr<SFTPService> SFTPService::fromEndpoint(
+    std::string hostName, ControlEndpoint endpoint, QObject* parent
+) {
+    return std::unique_ptr<SFTPService>(new SFTPService(std::move(hostName), std::move(endpoint), parent));
+}
+
 SFTPService::SFTPService(std::string hostName, ControlEndpoint endpoint, QObject* parent)
     : QObject(parent), hostName_(std::move(hostName)), endpoint_(std::move(endpoint)) {}
 

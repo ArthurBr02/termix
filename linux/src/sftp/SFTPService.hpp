@@ -73,6 +73,12 @@ public:
         const TermixHost& host, const std::string& controlPath, QObject* parent = nullptr
     );
 
+    /// Depuis un endpoint déjà construit. C'est la porte qu'emprunte la fenêtre : `HostStore` sait
+    /// fabriquer l'endpoint mais vit dans `termix_core`, sans Qt, donc sans `SFTPService`.
+    [[nodiscard]] static std::unique_ptr<SFTPService> fromEndpoint(
+        std::string hostName, ControlEndpoint endpoint, QObject* parent = nullptr
+    );
+
     /// Constructeur direct, pour éprouver le service contre un `sftp-server` local.
     SFTPService(std::string hostName, std::string executable, std::vector<std::string> arguments,
                 QObject* parent = nullptr);

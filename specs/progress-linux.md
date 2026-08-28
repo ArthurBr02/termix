@@ -273,9 +273,8 @@ redémarrage ✅, puis toutes les catégories vidées → la liste redevient pla
       contre un vrai `sftp-server` local (6 cas, suite propre à Linux)
 - [x] `SFTPService` : list, read/write, mkdir, realpath, rename, remove, chmod, upload/download
       avec avancement et annulation, transferts de dossiers récursifs (9 cas)
-- [~] `TransferQueue` (7 cas) et `FileBrowserModel` (7 cas contre un vrai serveur) faits.
-      **`FileBrowserWidget`, les deux volets à l'écran, reste à faire.**
-- [ ] Drag & drop `text/uri-list` vers le volet distant et vers un pane SSH
+- [x] `FileBrowserWidget` deux volets + `TransferQueue` (7 cas) + `FileBrowserModel` (7 cas)
+- [~] Drag & drop `text/uri-list` **vers le volet distant** fait. Vers un **pane SSH** à faire.
 - [x] `RemoteEditSession` : `QFileSystemWatcher` réarmé, `$VISUAL`/`$EDITOR`/`xdg-open`, conflit
       à trois issues — les trois éprouvées contre un vrai serveur (7 cas)
 

@@ -228,6 +228,7 @@ void SidebarWidget::showContextMenu(const QPoint& position) {
             emit connectInNewPaneRequested(id);
         });
         menu.addSeparator();
+        menu.addAction("Explorer les fichiers…", this, [this, id] { emit fileBrowserRequested(id); });
         menu.addAction("Tester le canal de contrôle", this, [this, id] { testControlChannel(id); });
         menu.addSeparator();
         menu.addAction("Modifier…", this, [this, id] { editHost(id); });

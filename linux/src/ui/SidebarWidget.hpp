@@ -34,9 +34,15 @@ signals:
     void connectInNewPaneRequested(const Uuid& hostID);
     /// Une modification impose de renouveler le maître de multiplexage de cet hôte.
     void controlMasterRenewalRequired(const Uuid& hostID);
+    /// Ouvrir le navigateur de fichiers de cet hôte.
+    void fileBrowserRequested(const Uuid& hostID);
 
 public slots:
     void addHost();
+
+public:
+    /// L'hôte sélectionné, pour les commandes de menu qui agissent dessus.
+    [[nodiscard]] std::optional<Uuid> selectedHost() const;
 
 private:
     void rebuild();
@@ -45,7 +51,6 @@ private:
     void removeHost(const Uuid& hostID);
     void testControlChannel(const Uuid& hostID);
     void save(const TermixHost& host);
-    [[nodiscard]] std::optional<Uuid> selectedHost() const;
     [[nodiscard]] static std::optional<Uuid> hostOf(const QTreeWidgetItem* item);
 
     HostStore& store_;

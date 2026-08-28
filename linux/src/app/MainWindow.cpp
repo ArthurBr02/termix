@@ -1,6 +1,8 @@
 #include "app/MainWindow.hpp"
 
 #include "app/LayoutThumbnail.hpp"
+#include "sftp/FileBrowserModel.hpp"
+#include "sftp/FileBrowserWidget.hpp"
 #include "ssh/ControlChannelRunner.hpp"
 #include "ui/HostEditor.hpp"
 #include "ui/PreferencesDialog.hpp"
@@ -21,6 +23,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QSplitter>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -78,6 +81,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         sidebar_->refresh();
     });
     connect(sidebar_, &SidebarWidget::controlMasterRenewalRequired, this, &MainWindow::renewControlMaster);
+    connect(sidebar_, &SidebarWidget::fileBrowserRequested, this, &MainWindow::showFileBrowser);
 
     splitter_ = new QSplitter(Qt::Horizontal, central);
     splitter_->addWidget(sidebar_);
@@ -288,12 +292,16 @@ void MainWindow::setupMenu() {
         toggleSidebar();
     });
     hosts->addSeparator();
+    auto* files = hosts->addAction("Explorer les fichiers…", QKeySequence("Ctrl+Shift+E"), this, [this] {
+        if (const auto id = sidebar_->selectedHost()) showFileBrowser(*id);
+    });
     auto* shellIntegration = hosts->addAction("Suivi du répertoire distant…", this, [this] {
         showShellIntegration();
     });
     // Grisée plutôt qu'expliquée après coup : le snippet s'installe sur la machine distante, il n'a
     // aucun sens depuis un pane local ou vide.
-    connect(hosts, &QMenu::aboutToShow, this, [this, shellIntegration] {
+    connect(hosts, &QMenu::aboutToShow, this, [this, files, shellIntegration] {
+        files->setEnabled(sidebar_->selectedHost().has_value());
         shellIntegration->setEnabled(!focusedRemoteSessionName().isEmpty());
     });
     hosts->addAction("Réglages…", QKeySequence("Ctrl+Shift+,"), this, [this] { showPreferences(); });
@@ -342,6 +350,33 @@ void MainWindow::connectToHost(const Uuid& hostID) {
 
     controller.connectHost(*cell, hostID);
     sidebar_->refresh();
+}
+
+void MainWindow::showFileBrowser(const Uuid& hostID) {
+    const auto* host = hostStore_.find(hostID);
+    if (!host) return;
+
+    const auto endpoint = hostStore_.controlEndpoint(hostID);
+    if (!endpoint) {
+        const auto& reason = hostStore_.multiplexingError();
+        QMessageBox::warning(
+            this, "Fichiers — " + QString::fromStdString(host->name),
+            reason ? QString::fromStdString(*reason) : "Fiche inutilisable pour un accès SFTP."
+        );
+        return;
+    }
+
+    // Fenêtre à part, comme côté macOS : on garde le terminal visible pendant qu'on déplace des
+    // fichiers. Elle se détruit en se fermant, avec le service et le modèle qu'elle possède.
+    auto* service = SFTPService::fromEndpoint(host->name, *endpoint).release();
+    auto* model = new FileBrowserModel(*host, service);
+    service->setParent(model);
+    auto* browser = new FileBrowserWidget(model);
+    model->setParent(browser);
+    // Fermer la fenêtre détruit tout ce qu'elle possède : le modèle, puis le service, puis le
+    // sous-système SFTP — donc le `ssh -s` qui tourne encore.
+    browser->setAttribute(Qt::WA_DeleteOnClose);
+    browser->show();
 }
 
 void MainWindow::renewControlMaster(const Uuid& hostID) {
