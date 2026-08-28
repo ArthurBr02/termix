@@ -10,6 +10,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+
+#include <algorithm>
 #include <QVBoxLayout>
 
 namespace termix {
@@ -57,6 +59,31 @@ PaneWidget::PaneWidget(GridController* controller, Uuid cellID, QWidget* parent)
     headerButtons_.push_back(close);
 
     outer->addWidget(header_);
+
+    // Les messages de Termix vivent à côté du terminal, jamais dedans : une ligne injectée dans le
+    // flux trouerait un `vim` ou un `htop` et se mélangerait à la sortie de l'utilisateur.
+    noticeBar_ = new QWidget(this);
+    noticeBar_->setAutoFillBackground(true);
+    noticeBar_->setVisible(false);
+    auto* noticeLayout = new QHBoxLayout(noticeBar_);
+    noticeLayout->setContentsMargins(10, 4, 6, 4);
+    noticeLayout->setSpacing(8);
+
+    noticeLabel_ = new QLabel(noticeBar_);
+    noticeLabel_->setWordWrap(true);
+    noticeLabel_->setFont(Theme::captionFont(font()));
+    noticeLayout->addWidget(noticeLabel_, 1);
+
+    noticeAction_ = new QPushButton(noticeBar_);
+    noticeAction_->setFlat(true);
+    noticeAction_->setVisible(false);
+    noticeLayout->addWidget(noticeAction_);
+
+    outer->addWidget(noticeBar_);
+
+    connect(&controller_->notices(), &PaneNotices::changed, this, [this](const Uuid& cellID) {
+        if (cellID == cellID_) updateNotice();
+    });
 
     contentContainer_ = new QWidget(this);
     contentLayout_ = new QVBoxLayout(contentContainer_);
@@ -149,7 +176,60 @@ void PaneWidget::updateHeader() {
 void PaneWidget::refresh() {
     rebuildContent();
     updateHeader();
+    updateNotice();
     update();
+}
+
+void PaneWidget::updateNotice() {
+    const auto notices = controller_->notices().in(cellID_);
+    if (notices.empty()) {
+        noticeBar_->setVisible(false);
+        return;
+    }
+
+    // Le dernier arrivé seulement : un pane fait quelques dizaines de pixels de haut, empiler les
+    // bandeaux mangerait le terminal qu'ils commentent.
+    const auto& notice = notices.back();
+
+    const auto severity = [&] {
+        switch (notice.kind) {
+            case PaneNotices::Kind::Success: return Theme::Severity::Success;
+            case PaneNotices::Kind::Warning: return Theme::Severity::Warning;
+            case PaneNotices::Kind::Error: return Theme::Severity::Error;
+            case PaneNotices::Kind::Info:
+            case PaneNotices::Kind::Progress: return Theme::Severity::Info;
+        }
+        return Theme::Severity::Info;
+    }();
+
+    const auto colors = Theme::noticeColors(palette(), severity);
+    QPalette barPalette = noticeBar_->palette();
+    barPalette.setColor(QPalette::Window, colors.background);
+    noticeBar_->setPalette(barPalette);
+
+    QPalette textPalette = noticeLabel_->palette();
+    textPalette.setColor(QPalette::WindowText, colors.text);
+    noticeLabel_->setPalette(textPalette);
+    noticeLabel_->setText(notice.message);
+
+    noticeAction_->disconnect();
+    switch (notice.action) {
+        case PaneNotices::Action::ReconnectNow:
+            noticeAction_->setText("Reconnecter");
+            noticeAction_->setVisible(true);
+            connect(noticeAction_, &QPushButton::clicked, this, [this] { controller_->reconnectNow(cellID_); });
+            break;
+        case PaneNotices::Action::CancelReconnect:
+            noticeAction_->setText("Annuler");
+            noticeAction_->setVisible(true);
+            connect(noticeAction_, &QPushButton::clicked, this, [this] { controller_->cancelReconnect(cellID_); });
+            break;
+        case PaneNotices::Action::None:
+            noticeAction_->setVisible(false);
+            break;
+    }
+
+    noticeBar_->setVisible(true);
 }
 
 bool PaneWidget::eventFilter(QObject* watched, QEvent* event) {

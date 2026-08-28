@@ -9,6 +9,7 @@
 #include <vector>
 
 class QLabel;
+class QPushButton;
 class QVBoxLayout;
 
 namespace termix {
@@ -43,6 +44,7 @@ protected:
 private:
     void rebuildContent();
     void updateHeader();
+    void updateNotice();
 
     GridController* controller_;
     Uuid cellID_;
@@ -51,6 +53,10 @@ private:
     QLabel* titleLabel_ = nullptr;
     QLabel* stateLabel_ = nullptr;
     std::vector<IconButton*> headerButtons_;
+
+    QWidget* noticeBar_ = nullptr;
+    QLabel* noticeLabel_ = nullptr;
+    QPushButton* noticeAction_ = nullptr;
 
     QWidget* contentContainer_ = nullptr;
     QVBoxLayout* contentLayout_ = nullptr;

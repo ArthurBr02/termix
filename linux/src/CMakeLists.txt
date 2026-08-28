@@ -77,6 +77,7 @@ if(TERMIX_BUILD_APP)
         app/PaneWidget.cpp
         app/SessionManager.cpp
         app/WorkspaceStore.cpp
+        terminal/PaneNotices.cpp
         terminal/Pty.cpp
         terminal/Scrollback.cpp
         terminal/TerminalSession.cpp

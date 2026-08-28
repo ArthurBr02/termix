@@ -5,6 +5,25 @@
 namespace termix {
 
 namespace {
+
+/// Délais de reconnexion, en secondes. Croissance exponentielle plafonnée : au-delà, on
+/// harcèlerait un serveur qui a de bonnes raisons de ne pas répondre.
+constexpr int reconnectDelays[] = {1, 2, 4, 8, 15, 30};
+
+/// Durée au-delà de laquelle une session est considérée comme ayant réellement abouti, ce qui remet
+/// le compteur de tentatives à zéro.
+constexpr int successfulConnectionThresholdSeconds = 20;
+
+/// Nombre d'essais avant d'abandonner une connexion **qui n'a jamais abouti**. Une coupure réseau
+/// mérite qu'on insiste : la machine finira par revenir. Une fiche fausse ou un serveur qui refuse,
+/// non — s'acharner masque l'erreur derrière un défilement sans fin, et l'utilisateur a besoin de
+/// lire ce que `ssh` a répondu.
+constexpr int maximumFailedAttempts = 5;
+
+}  // namespace
+
+
+namespace {
 /// Cadence de relecture des répertoires courants. Un appel système par pane : assez rare pour
 /// être invisible, assez fréquent pour que l'en-tête suive les `cd`.
 constexpr int kDirectoryRefreshIntervalMs = 1200;
@@ -50,10 +69,9 @@ void GridController::start(PaneKind kind, const Uuid& cellID, std::optional<QStr
     };
     // La diffusion et DangerGuard arrivent en L5 : la frappe passe pour l'instant sans contrôle.
     session->onUserInput = [](std::string_view) { return true; };
-    session->onExit = [](std::optional<int>) {
-        // La reconnexion automatique n'a de sens que pour un hôte SSH (L3). Un shell local qui
-        // sort reste affiché « terminé », relançable depuis le pane.
-    };
+    // Un shell local qui sort reste affiché « terminé », relançable depuis le pane : seule une
+    // session distante justifie qu'on relance dans le dos de l'utilisateur.
+    session->onExit = [this, cellID](std::optional<int> code) { handleExit(cellID, code); };
     // Sans ça, le pane continue d'afficher la session précédente — que `sessions_.start` vient de
     // détruire si la cellule en avait déjà une.
     emit sessionsChanged();
@@ -238,6 +256,114 @@ void GridController::refreshDirectories() {
 void GridController::shutdown() {
     directoryTimer_.stop();
     sessions_.discardAll();
+}
+
+void GridController::handleExit(const Uuid& cellID, std::optional<int> code) {
+    auto* session = sessions_.session(cellID);
+    if (!session || !session->kind().target()) return;
+    const QString name = QString::fromStdString(session->kind().target()->displayName);
+
+    // Sortie propre : l'utilisateur a tapé `exit` ou fermé la session côté serveur. On ne relance
+    // pas dans son dos — seule une coupure justifie une reconnexion automatique.
+    if (code && *code == 0) {
+        notices_.post("Session " + name + " terminée", PaneNotices::Kind::Info, cellID);
+        reconnectAttempts_.erase(cellID);
+        return;
+    }
+
+    // Une session qui a tenu un moment avant de tomber part d'un compteur neuf : c'est une coupure
+    // réseau, pas un serveur qui refuse obstinément la connexion.
+    if (session->startedAt().secsTo(QDateTime::currentDateTime()) > successfulConnectionThresholdSeconds) {
+        reconnectAttempts_.erase(cellID);
+    }
+
+    const auto attempts = reconnectAttempts_.find(cellID);
+    if (attempts != reconnectAttempts_.end() && attempts->second >= maximumFailedAttempts) {
+        notices_.post(
+            name + " reste injoignable après " + QString::number(maximumFailedAttempts) + " tentatives",
+            PaneNotices::Kind::Error, cellID, std::nullopt, PaneNotices::Action::ReconnectNow
+        );
+        reconnecting_.insert(cellID);
+        reconnectAttempts_.erase(cellID);
+        emit sessionsChanged();
+        return;
+    }
+    scheduleReconnect(cellID, name);
+}
+
+void GridController::scheduleReconnect(const Uuid& cellID, const QString& name) {
+    clearReconnect(cellID);
+
+    const int attempt = reconnectAttempts_[cellID]++;
+    const int delay = reconnectDelays[std::min<size_t>(
+        static_cast<size_t>(attempt), std::size(reconnectDelays) - 1
+    )];
+
+    notices_.post(
+        "Connexion à " + name + " perdue. Nouvelle tentative dans " + QString::number(delay) + " s",
+        PaneNotices::Kind::Warning, cellID, std::nullopt, PaneNotices::Action::CancelReconnect
+    );
+    reconnecting_.insert(cellID);
+
+    auto* timer = new QTimer(this);
+    timer->setSingleShot(true);
+    connect(timer, &QTimer::timeout, this, [this, cellID] { reconnectNow(cellID); });
+    reconnectTimers_[cellID] = timer;
+    timer->start(delay * 1000);
+
+    emit sessionsChanged();
+}
+
+void GridController::clearReconnect(const Uuid& cellID) {
+    const auto it = reconnectTimers_.find(cellID);
+    if (it == reconnectTimers_.end()) return;
+    it->second->stop();
+    it->second->deleteLater();
+    reconnectTimers_.erase(it);
+}
+
+void GridController::reconnectNow(const Uuid& cellID) {
+    clearReconnect(cellID);
+    reconnecting_.erase(cellID);
+
+    auto* session = sessions_.session(cellID);
+    if (!session || !session->kind().target()) return;
+    const auto& target = *session->kind().target();
+    const QString name = QString::fromStdString(target.displayName);
+
+    // Retrouver le répertoire où la session travaillait, quand l'hôte nous l'a annoncé par OSC 7.
+    // Le `cd` voyage dans la commande distante plutôt que d'être tapé après coup : il ne risque
+    // donc pas d'atterrir dans une invite de mot de passe.
+    std::optional<std::vector<std::string>> arguments;
+    const auto& directory = session->reportedDirectory();
+    if (directory && hostResolver_) {
+        if (auto resumed = hostResolver_(target.hostID, directory->path)) {
+            arguments = resumed->arguments;
+            notices_.post(
+                "Reconnexion à " + name + ", retour dans " + QString::fromStdString(directory->path) + "…",
+                PaneNotices::Kind::Info, cellID
+            );
+        }
+    }
+    if (!arguments) {
+        notices_.post("Reconnexion à " + name + "…", PaneNotices::Kind::Info, cellID);
+    }
+
+    session->restart(std::move(arguments));
+    emit sessionsChanged();
+}
+
+void GridController::cancelReconnect(const Uuid& cellID) {
+    clearReconnect(cellID);
+    reconnectAttempts_.erase(cellID);
+    reconnecting_.erase(cellID);
+    notices_.post("Reconnexion annulée", PaneNotices::Kind::Info, cellID);
+    emit sessionsChanged();
+}
+
+void GridController::reconnectAllNow() {
+    std::vector<Uuid> pending(reconnecting_.begin(), reconnecting_.end());
+    for (const auto& cellID : pending) reconnectNow(cellID);
 }
 
 }  // namespace termix

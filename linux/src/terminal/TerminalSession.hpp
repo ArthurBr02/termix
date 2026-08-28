@@ -62,6 +62,9 @@ public:
     [[nodiscard]] std::optional<int> exitCode() const { return exitCode_; }
     [[nodiscard]] TerminalWidget* widget() const { return widget_.get(); }
     [[nodiscard]] bool isRemote() const { return kind_.target().has_value(); }
+    [[nodiscard]] const QDateTime& startedAt() const { return startedAt_; }
+    /// Dernier répertoire annoncé par l'hôte en OSC 7. C'est là que reprendra une reconnexion.
+    [[nodiscard]] const std::optional<HostDirectory>& reportedDirectory() const { return reportedDirectory_; }
 
     /// Ce qu'affiche l'en-tête du pane : le répertoire courant, plus parlant dans une grille que
     /// le titre `user@machine` que posent la plupart des shells.

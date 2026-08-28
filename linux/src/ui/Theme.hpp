@@ -19,6 +19,16 @@ struct IconColors {
     QColor hoverBackground;
 };
 
+/// Gravité d'un message, la seule chose que la `QPalette` ne sait pas exprimer : elle n'a pas de
+/// rôle pour « avertissement » ni « erreur ». Les teintes sont donc posées, mais mélangées au fond
+/// de la fenêtre pour rester à sa clarté.
+enum class Severity { Info, Success, Warning, Error };
+
+struct NoticeColors {
+    QColor background;
+    QColor text;
+};
+
 struct HeaderColors {
     QColor background;
     QColor text;
@@ -40,6 +50,7 @@ struct HeaderColors {
 
 [[nodiscard]] HeaderColors headerColors(const QPalette& palette, bool focused);
 [[nodiscard]] IconColors chromeIcons(const QPalette& palette);
+[[nodiscard]] NoticeColors noticeColors(const QPalette& palette, Severity severity);
 
 /// Dérivées de la police de l'application plutôt que fixées en points : c'est ce qui fait suivre
 /// l'échelle de texte du bureau.

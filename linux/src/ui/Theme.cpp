@@ -52,6 +52,29 @@ HeaderColors headerColors(const QPalette& palette, bool focused) {
     };
 }
 
+namespace {
+
+/// Teinte de base d'une gravité, choisie selon la clarté du thème : un rouge sombre sur fond sombre
+/// ne se lit pas, un rouge clair sur fond clair non plus.
+QColor severityBase(const QPalette& palette, Severity severity) {
+    const bool dark = isDark(palette);
+    switch (severity) {
+        case Severity::Info: return accent(palette);
+        case Severity::Success: return dark ? QColor(0x66, 0xBB, 0x6A) : QColor(0x2E, 0x7D, 0x32);
+        case Severity::Warning: return dark ? QColor(0xFF, 0xB7, 0x4D) : QColor(0xB2, 0x6A, 0x00);
+        case Severity::Error: return dark ? QColor(0xEF, 0x53, 0x50) : QColor(0xC6, 0x28, 0x28);
+    }
+    return palette.color(QPalette::WindowText);
+}
+
+}  // namespace
+
+NoticeColors noticeColors(const QPalette& palette, Severity severity) {
+    const QColor window = palette.color(QPalette::Window);
+    const QColor base = severityBase(palette, severity);
+    return NoticeColors{mix(window, base, isDark(palette) ? 0.22 : 0.14), base};
+}
+
 IconColors chromeIcons(const QPalette& palette) {
     const QColor window = palette.color(QPalette::Window);
     const QColor text = palette.color(QPalette::WindowText);

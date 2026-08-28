@@ -2,6 +2,7 @@
 
 #include "app/SessionManager.hpp"
 #include "app/Workspace.hpp"
+#include "terminal/PaneNotices.hpp"
 #include "grid/GridEngine.hpp"
 #include "grid/GridGeometry.hpp"
 #include "grid/GridLayout.hpp"
@@ -14,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace termix {
@@ -73,6 +75,18 @@ public:
 
     void shutdown();
 
+    [[nodiscard]] PaneNotices& notices() { return notices_; }
+    /// Vrai quand une reconnexion est programmée ou attendue pour cette cellule.
+    [[nodiscard]] bool isReconnecting(const Uuid& cellID) const { return reconnecting_.contains(cellID); }
+
+    /// Relance immédiatement une session en attente, sans attendre la fin du délai.
+    void reconnectNow(const Uuid& cellID);
+    /// Annule la reconnexion d'un pane : la cellule reste, avec son lanceur.
+    void cancelReconnect(const Uuid& cellID);
+    /// Au réveil, toutes les sessions distantes sont mortes et les délais en cours n'ont plus de
+    /// sens : le réseau vient de revenir, autant réessayer tout de suite.
+    void reconnectAllNow();
+
     /// Résout un hôte en cible `ssh`, le répertoire de reprise compris. Posée par la fenêtre depuis
     /// `HostStore` : sans elle, toute cellule SSH d'un workspace reste orpheline.
     using HostResolver =
@@ -94,6 +108,10 @@ signals:
 private:
     void start(PaneKind kind, const Uuid& cellID, std::optional<QString> directory = std::nullopt);
     void restore(const PaneSpec& spec, const Uuid& cellID);
+    /// Décide quoi faire quand le processus d'un pane s'arrête.
+    void handleExit(const Uuid& cellID, std::optional<int> code);
+    void scheduleReconnect(const Uuid& cellID, const QString& name);
+    void clearReconnect(const Uuid& cellID);
     void refreshDirectories();
 
     GridLayout layout_;
@@ -105,6 +123,10 @@ private:
     /// ne produit plus de ligne de commande valide.
     std::unordered_map<Uuid, PaneSpec> orphans_;
     HostResolver hostResolver_;
+    PaneNotices notices_;
+    std::unordered_map<Uuid, int> reconnectAttempts_;
+    std::unordered_map<Uuid, QTimer*> reconnectTimers_;
+    std::unordered_set<Uuid> reconnecting_;
     QTimer directoryTimer_;
 };
 
