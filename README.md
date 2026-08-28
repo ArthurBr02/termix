@@ -44,18 +44,22 @@ Aucune installation de dépendances : SwiftTerm est résolu par SPM à la compil
 ### Linux
 
 ```sh
+sudo apt install build-essential cmake ninja-build qt6-base-dev libgl1-mesa-dev
 cd linux
 cmake --preset debug && cmake --build --preset debug
-./build/debug/termix
+./build/debug/src/termix
 ```
 
 | Prérequis | |
 |---|---|
 | Compilateur | GCC 12+ ou Clang 15+ (C++20) |
 | CMake | 3.24 ou plus récent |
-| Qt6 | `qt6-base-dev` (Debian/Ubuntu), `qt6-base` (Arch) |
+| Qt6 | modules `Widgets` et `DBus` — `qt6-base-dev` (Debian/Ubuntu), `qt6-base` (Arch) |
 
 libvterm est embarqué dans `linux/third_party/` ; nlohmann/json et Catch2 sont récupérés par CMake.
+
+**`linux/README.md` détaille l'installation par distribution, le premier lancement, l'emplacement
+des données et les suites de tests qui demandent un serveur.**
 
 ---
 
@@ -103,9 +107,13 @@ chercher dans le trousseau.
 
 ```sh
 cmake --preset debug && cmake --build --preset debug
+./build/debug/src/termix
 ctest --preset debug --output-on-failure
 ctest --preset debug -R GridEngine        # une seule suite
 ```
+
+Les suites qui parlent à un vrai `sftp-server` ou à un `ssh localhost` se sautent d'elles-mêmes
+quand ceux-ci manquent — voir `linux/README.md`.
 
 ---
 

@@ -23,13 +23,14 @@ Depuis `linux/` :
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug --output-on-failure
 ctest --preset debug -R GridEngine        # une seule suite
-./build/debug/termix
+./build/debug/src/termix
 ```
 
 Dépendances de compilation, sur Debian/Ubuntu :
 
 ```sh
-apt install build-essential cmake qt6-base-dev libgl1-mesa-dev
+apt install build-essential cmake ninja-build qt6-base-dev libgl1-mesa-dev
+# Facultatif : `openssh-server` fait tourner les suites d'intégration au lieu de les sauter.
 ```
 
 ## Organisation du code

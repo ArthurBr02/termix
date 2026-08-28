@@ -213,7 +213,7 @@ void MainWindow::setupMenu() {
     auto* hosts = menuBar()->addMenu("Hôtes");
     hosts->addAction("Nouvel hôte…", QKeySequence("Ctrl+Shift+H"), sidebar_, &SidebarWidget::addHost);
     hosts->addSeparator();
-    hosts->addAction("Afficher la liste des hôtes", QKeySequence("Ctrl+Shift+B"), this, [this] {
+    hosts->addAction("Afficher la barre latérale", QKeySequence("Ctrl+Shift+B"), this, [this] {
         toggleSidebar();
     });
     hosts->addSeparator();
