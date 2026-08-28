@@ -55,6 +55,15 @@ void GridController::startShell(const Uuid& cellID, std::optional<QString> direc
 
 void GridController::setHostResolver(HostResolver resolver) { hostResolver_ = std::move(resolver); }
 
+void GridController::setProductionCheck(ProductionCheck check) { productionCheck_ = std::move(check); }
+
+bool GridController::isProductionPane(const Uuid& cellID) const {
+    if (!productionCheck_) return false;
+    const auto* session = sessions_.session(cellID);
+    if (!session || !session->kind().target()) return false;
+    return productionCheck_(session->kind().target()->hostID);
+}
+
 void GridController::startSSH(const Uuid& cellID, SSHTarget target) {
     orphans_.erase(cellID);
     start(PaneKind::ssh(std::move(target)), cellID);

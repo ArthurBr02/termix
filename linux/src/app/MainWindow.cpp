@@ -88,6 +88,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(tabBar_, &QTabBar::tabCloseRequested, this, &MainWindow::closeTab);
     connect(newTabButton, &IconButton::clicked, this, [this] { newTab(); });
 
+    // Au réveil, toutes les sessions distantes sont mortes et les délais en cours n'ont plus de
+    // sens : le réseau vient de revenir, autant réessayer tout de suite.
+    connect(&sleepWatcher_, &SleepWatcher::wokeUp, this, [this] {
+        for (auto& tab : tabs_) tab.controller->reconnectAllNow();
+    });
+
     setupShortcuts();
     setupMenu();
 
@@ -126,6 +132,11 @@ GridController* MainWindow::addTab(GridLayout layout, const QString& title) {
         for (size_t i = 0; i < tabs_.size(); ++i) {
             if (tabs_[i].controller.get() == controller) updateTabTitle(static_cast<int>(i));
         }
+    });
+
+    controller->setProductionCheck([this](const Uuid& hostID) {
+        const auto* host = hostStore_.find(hostID);
+        return host && host->isProduction;
     });
 
     controller->setHostResolver(

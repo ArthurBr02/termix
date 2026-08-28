@@ -243,9 +243,12 @@ considérer L2 clos.
 - [x] `SidebarWidget` : recherche `FuzzyMatch`, groupes par catégorie, menu contextuel complet,
       ouverture d'une session SSH dans le pane courant
 - [x] Rouverture des cellules SSH d'un workspace (`GridController::setHostResolver`)
-- [ ] Détection de sortie, backoff, `cd` vers le dernier cwd connu
-- [ ] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux
-- [ ] Intégration shell, marquage production
+- [x] Détection de sortie, backoff (1/2/4/8/15/30 s, 5 échecs puis arrêt), `cd` vers le dernier
+      cwd connu rejoué dans la commande distante
+- [x] `SleepWatcher` : QtDBus `PrepareForSleep`, repli silencieux **(non éprouvé : pas de bus
+      système sur la machine de développement)**
+- [~] Marquage production fait (bordure rouge 2 px permanente, en-tête teinté, gras dans la
+      sidebar). **Feuille d'intégration shell à faire.**
 - [x] Catégories : `categories()`, `hostsIn()`, `setCategory()`, `renameCategory()`,
       `clearCategory()`, saisie normalisée à l'entrée du magasin (une catégorie d'espaces n'existe
       jamais)
@@ -850,3 +853,36 @@ pane, dont l'en-tête prend le nom de l'hôte. `~/.termix/cm` créé en `0700`.
 Non éprouvé, faute d'hôte SSH sous la main : le multiplexage réel (maître vivant, `-O check`
 positif), le `kill -9` du `ssh` suivi de la reconnexion, et le réveil de veille. Ces trois-là
 attendent `SleepWatcher` et la détection de sortie de toute façon.
+
+### 2026-08-28 — Les gravités sont la seule chose que la palette ne sait pas dire
+
+`QPalette` n'a pas de rôle pour « avertissement » ni « erreur » — et il en faut un pour les bandeaux
+de pane comme pour le marquage production. C'est la première entorse au principe « Termix ne fixe
+aucune couleur », et elle est cadrée : les teintes sont posées (`Theme::severityBase`) mais
+**choisies selon la clarté du thème** — un rouge sombre sur fond sombre ne se lit pas, un rouge clair
+sur fond clair non plus — puis mélangées au fond de la fenêtre pour rester à sa clarté au lieu de
+trancher. Les textes et les icônes autour continuent de venir de la palette.
+
+Le marquage production l'emporte sur le focus : la bordure rouge est là en permanence, à 2 px, c'est
+tout son intérêt. L'en-tête ne prend donc pas la paire `Highlight`/`HighlightedText` d'un pane
+actif ; seule l'intensité du rouge change selon le focus.
+
+### 2026-08-28 — `SleepWatcher` : écrit, pas éprouvé
+
+`QDBusConnection::systemBus()` + `PrepareForSleep` sur `org.freedesktop.login1`. Le signal porte un
+booléen : `true` annonce l'endormissement, `false` le réveil — seul le second nous intéresse, c'est
+là que le réseau revient. Bus absent = `isAvailable()` faux et repli silencieux, le backoff prend le
+relais plus lentement.
+
+**Non vérifié à l'exécution** : la machine de développement est un Mac, sans logind ni bus système.
+Qt6::DBus compile et se lie, la construction ne plante pas, le repli s'active — c'est tout ce qui a
+pu être constaté. À reprendre dans la recette L3 sur une vraie machine Linux, avec
+`systemctl suspend`.
+
+### 2026-08-28 — Recette de la reconnexion, éprouvée sur un port fermé
+
+Un hôte pointant sur `127.0.0.1:1` fait échouer `ssh` en quelques millisecondes, ce qui rend le cycle
+complet observable en une trentaine de secondes au lieu d'attendre des expirations réseau : six
+tentatives, backoff visible dans le bandeau (« Nouvelle tentative dans 4 s »), puis « reste
+injoignable après 5 tentatives » en rouge avec le bouton « Reconnecter ». Aucune boucle infinie.
+C'est le montage à réutiliser pour éprouver cette partie sans hôte SSH sous la main.

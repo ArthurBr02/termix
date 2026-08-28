@@ -3,6 +3,7 @@
 #include "app/GridController.hpp"
 #include "app/GridWidget.hpp"
 #include "app/LayoutStore.hpp"
+#include "app/SleepWatcher.hpp"
 #include "ssh/HostStore.hpp"
 #include "app/WorkspaceStore.hpp"
 
@@ -68,6 +69,7 @@ private:
     LayoutStore layoutStore_;
     WorkspaceStore workspaceStore_;
     HostStore hostStore_;
+    SleepWatcher sleepWatcher_;
     QTabBar* tabBar_;
     QFrame* tabRowSeparator_ = nullptr;
     QSplitter* splitter_ = nullptr;

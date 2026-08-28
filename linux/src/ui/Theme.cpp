@@ -16,42 +16,6 @@ bool isDark(const QPalette& palette) { return palette.color(QPalette::Window).li
 
 QColor accent(const QPalette& palette) { return palette.color(QPalette::Highlight); }
 
-QColor separator(const QPalette& palette) {
-    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), 0.22);
-}
-
-QColor gridBackground(const QPalette& palette) {
-    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), isDark(palette) ? 0.06 : 0.11);
-}
-
-QColor paneBorder(const QPalette& palette, bool focused) {
-    return focused ? accent(palette) : separator(palette);
-}
-
-QColor captionText(const QPalette& palette) {
-    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), 0.55);
-}
-
-HeaderColors headerColors(const QPalette& palette, bool focused) {
-    // Un pane actif reprend la paire Highlight/HighlightedText : c'est celle que le thème garantit
-    // lisible, et le signal de focus doit se voir d'un coup d'œil dans une grille de huit panes.
-    if (focused) {
-        const QColor background = palette.color(QPalette::Highlight);
-        const QColor text = palette.color(QPalette::HighlightedText);
-        return HeaderColors{
-            background, text, mix(background, text, 0.72),
-            IconColors{mix(background, text, 0.78), text, mix(background, text, 0.24)}
-        };
-    }
-
-    const QColor window = palette.color(QPalette::Window);
-    const QColor text = palette.color(QPalette::WindowText);
-    return HeaderColors{
-        mix(window, text, isDark(palette) ? 0.10 : 0.07), mix(window, text, 0.72), mix(window, text, 0.50),
-        chromeIcons(palette)
-    };
-}
-
 namespace {
 
 /// Teinte de base d'une gravité, choisie selon la clarté du thème : un rouge sombre sur fond sombre
@@ -68,6 +32,56 @@ QColor severityBase(const QPalette& palette, Severity severity) {
 }
 
 }  // namespace
+
+QColor separator(const QPalette& palette) {
+    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), 0.22);
+}
+
+QColor gridBackground(const QPalette& palette) {
+    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), isDark(palette) ? 0.06 : 0.11);
+}
+
+QColor paneBorder(const QPalette& palette, bool focused, bool production) {
+    // La production l'emporte sur le focus : la bordure rouge doit être là en permanence, c'est
+    // tout son intérêt.
+    if (production) return severityBase(palette, Severity::Error);
+    return focused ? accent(palette) : separator(palette);
+}
+
+QColor captionText(const QPalette& palette) {
+    return mix(palette.color(QPalette::Window), palette.color(QPalette::WindowText), 0.55);
+}
+
+HeaderColors headerColors(const QPalette& palette, bool focused, bool production) {
+    const QColor window = palette.color(QPalette::Window);
+    const QColor text = palette.color(QPalette::WindowText);
+
+    if (production) {
+        // Pas la paire Highlight ici : le rouge doit rester rouge, focalisé ou non. Seule son
+        // intensité change.
+        const QColor red = severityBase(palette, Severity::Error);
+        const QColor background = mix(window, red, focused ? 0.34 : 0.18);
+        return HeaderColors{
+            background, text, mix(background, text, 0.62), chromeIcons(palette)
+        };
+    }
+
+    // Un pane actif reprend la paire Highlight/HighlightedText : c'est celle que le thème garantit
+    // lisible, et le signal de focus doit se voir d'un coup d'œil dans une grille de huit panes.
+    if (focused) {
+        const QColor background = palette.color(QPalette::Highlight);
+        const QColor text = palette.color(QPalette::HighlightedText);
+        return HeaderColors{
+            background, text, mix(background, text, 0.72),
+            IconColors{mix(background, text, 0.78), text, mix(background, text, 0.24)}
+        };
+    }
+
+    return HeaderColors{
+        mix(window, text, isDark(palette) ? 0.10 : 0.07), mix(window, text, 0.72), mix(window, text, 0.50),
+        chromeIcons(palette)
+    };
+}
 
 NoticeColors noticeColors(const QPalette& palette, Severity severity) {
     const QColor window = palette.color(QPalette::Window);

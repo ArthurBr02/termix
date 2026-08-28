@@ -44,11 +44,11 @@ struct HeaderColors {
 /// Le fond derrière les panes, légèrement creusé : sans lui les gouttières laissent passer la
 /// couleur de fenêtre, qui tranche avec les terminaux.
 [[nodiscard]] QColor gridBackground(const QPalette& palette);
-[[nodiscard]] QColor paneBorder(const QPalette& palette, bool focused);
+[[nodiscard]] QColor paneBorder(const QPalette& palette, bool focused, bool production = false);
 /// Texte d'explication sous un champ : présent mais en retrait.
 [[nodiscard]] QColor captionText(const QPalette& palette);
 
-[[nodiscard]] HeaderColors headerColors(const QPalette& palette, bool focused);
+[[nodiscard]] HeaderColors headerColors(const QPalette& palette, bool focused, bool production = false);
 [[nodiscard]] IconColors chromeIcons(const QPalette& palette);
 [[nodiscard]] NoticeColors noticeColors(const QPalette& palette, Severity severity);
 

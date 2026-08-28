@@ -50,7 +50,7 @@ target_compile_options(termix_core PRIVATE
 # L'application elle-même : seule cette cible connaît Qt et libvterm. `termix_core` reste
 # compilable et testable sans les deux (voir le journal du 2026-08-05).
 if(TERMIX_BUILD_APP)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets)
+    find_package(Qt6 REQUIRED COMPONENTS DBus Widgets)
 
     set(CMAKE_AUTOMOC ON)
 
@@ -76,6 +76,7 @@ if(TERMIX_BUILD_APP)
         app/MainWindow.cpp
         app/PaneWidget.cpp
         app/SessionManager.cpp
+        app/SleepWatcher.cpp
         app/WorkspaceStore.cpp
         terminal/PaneNotices.cpp
         terminal/Pty.cpp
@@ -91,7 +92,7 @@ if(TERMIX_BUILD_APP)
     set_target_properties(termix_app PROPERTIES OUTPUT_NAME termix)
 
     # `termix_services` tire `termix_core` derrière lui : le relier ici aussi ferait doublon.
-    target_link_libraries(termix_app PRIVATE termix_services vterm Qt6::Widgets)
+    target_link_libraries(termix_app PRIVATE termix_services vterm Qt6::DBus Qt6::Widgets)
     target_compile_definitions(termix_app PRIVATE TERMIX_VERSION="${PROJECT_VERSION}")
     target_compile_options(termix_app PRIVATE
         $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>

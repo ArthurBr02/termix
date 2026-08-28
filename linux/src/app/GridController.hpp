@@ -93,6 +93,12 @@ public:
         std::function<std::optional<SSHTarget>(const Uuid& hostID, const std::optional<std::string>& directory)>;
     void setHostResolver(HostResolver resolver);
 
+    /// Dit si un hôte est marqué « production ». Posée par la fenêtre depuis `HostStore` : la
+    /// réponse est relue à chaque peinture, pour qu'un décochage se voie sans rouvrir la session.
+    using ProductionCheck = std::function<bool(const Uuid& hostID)>;
+    void setProductionCheck(ProductionCheck check);
+    [[nodiscard]] bool isProductionPane(const Uuid& cellID) const;
+
     /// Ouvre une session SSH dans une cellule. La cible est figée par l'appelant — une fiche
     /// modifiée ne doit pas changer sous les pieds d'une connexion en cours.
     void startSSH(const Uuid& cellID, SSHTarget target);
@@ -123,6 +129,7 @@ private:
     /// ne produit plus de ligne de commande valide.
     std::unordered_map<Uuid, PaneSpec> orphans_;
     HostResolver hostResolver_;
+    ProductionCheck productionCheck_;
     PaneNotices notices_;
     std::unordered_map<Uuid, int> reconnectAttempts_;
     std::unordered_map<Uuid, QTimer*> reconnectTimers_;

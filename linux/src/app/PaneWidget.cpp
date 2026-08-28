@@ -160,7 +160,9 @@ void PaneWidget::updateHeader() {
         stateLabel_->setText({});
     }
 
-    const auto colors = Theme::headerColors(palette(), controller_->focusedCell() == cellID_);
+    const auto colors = Theme::headerColors(
+        palette(), controller_->focusedCell() == cellID_, controller_->isProductionPane(cellID_)
+    );
 
     QPalette titlePalette = titleLabel_->palette();
     titlePalette.setColor(QPalette::WindowText, colors.text);
@@ -251,16 +253,21 @@ void PaneWidget::paintEvent(QPaintEvent* event) {
 
     // L'en-tête est peint ici plutôt que par `header_` lui-même : ses enfants sont transparents,
     // et ça garde le fond, le filet et la bordure dans une seule passe cohérente.
-    painter.fillRect(header_->geometry(), Theme::headerColors(palette(), focused).background);
+    const bool production = controller_->isProductionPane(cellID_);
+    painter.fillRect(header_->geometry(), Theme::headerColors(palette(), focused, production).background);
 
     const QColor separator = Theme::separator(palette());
     const int headerBottom = header_->geometry().bottom();
     painter.setPen(QPen(separator, 1));
     painter.drawLine(header_->geometry().left(), headerBottom, header_->geometry().right(), headerBottom);
 
-    painter.setPen(QPen(Theme::paneBorder(palette(), focused), 1));
+    // Deux pixels pour la production : la bordure doit se voir sans qu'on la cherche, y compris
+    // quand le pane n'a pas le focus.
+    const int width = production ? 2 : 1;
+    painter.setPen(QPen(Theme::paneBorder(palette(), focused, production), width));
     painter.setBrush(Qt::NoBrush);
-    painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    const int inset = width - 1;
+    painter.drawRect(rect().adjusted(inset, inset, -width, -width));
 }
 
 }  // namespace termix
