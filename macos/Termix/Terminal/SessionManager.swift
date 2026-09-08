@@ -9,6 +9,13 @@ import Foundation
 final class SessionManager {
     private(set) var sessions: [UUID: TerminalSession] = [:]
 
+    /// Comportement de ⌥, appliqué aux sessions ouvertes comme à celles qui suivront.
+    var optionAsMeta = true {
+        didSet {
+            for session in sessions.values { session.optionAsMeta = optionAsMeta }
+        }
+    }
+
     subscript(cellID: UUID) -> TerminalSession? { sessions[cellID] }
 
     /// Ouvre une session dans une cellule. Si elle en a déjà une du même genre **qui tourne**, la
@@ -23,6 +30,7 @@ final class SessionManager {
             existing.terminate()
         }
         let session = TerminalSession(kind: kind)
+        session.optionAsMeta = optionAsMeta
         sessions[cellID] = session
         session.start(in: directory)
         return session

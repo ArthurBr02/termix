@@ -50,6 +50,10 @@ public:
     [[nodiscard]] int columns() const { return columns_; }
     [[nodiscard]] int rows() const { return rows_; }
 
+    /// Faux rend Alt à la disposition clavier : la frappe part telle que le système l'a composée,
+    /// sans l'ESC que Meta préfixe.
+    void setOptionAsMeta(bool enabled) { optionAsMeta_ = enabled; }
+
 signals:
     void activated();
     void titleChanged(const QString& title);
@@ -101,6 +105,8 @@ private:
 
     /// Lignes d'historique affichées au-dessus de l'écran courant. `0` : au ras du direct.
     int scrollOffset_ = 0;
+
+    bool optionAsMeta_ = true;
 
     std::unordered_map<uint64_t, QImage> glyphMasks_;
     QRect previousCursorRect_;

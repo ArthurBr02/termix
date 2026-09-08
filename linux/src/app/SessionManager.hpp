@@ -46,8 +46,12 @@ public:
     /// Coupe toutes les sessions — appelé à la fermeture de la fenêtre.
     void discardAll();
 
+    /// Comportement d'Alt, appliqué aux sessions ouvertes comme à celles qui suivront.
+    void setOptionAsMeta(bool enabled);
+
 private:
     std::unordered_map<Uuid, std::unique_ptr<TerminalSession>> sessions_;
+    bool optionAsMeta_ = true;
 };
 
 }  // namespace termix

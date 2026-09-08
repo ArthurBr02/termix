@@ -145,6 +145,31 @@ struct PreferencesStoreTests {
         #expect(store.dangerRules.contains { $0.id == custom.id })
     }
 
+    @Test("Un fichier sans optionAsMeta garde le comportement Meta")
+    func optionAsMetaDefaultsWhenAbsent() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(#"{ "dangerRules" : [], "schemaVersion" : 1 }"#, in: directory)
+
+        let store = PreferencesStore(store: JSONStore(directory: directory))
+        await store.load()
+        #expect(store.optionAsMeta)
+    }
+
+    @Test("Le comportement de la touche Option se relit")
+    func optionAsMetaRoundTrip() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let first = PreferencesStore(store: JSONStore(directory: directory))
+        await first.load()
+        await first.setOptionAsMeta(false)
+
+        let second = PreferencesStore(store: JSONStore(directory: directory))
+        await second.load()
+        #expect(second.optionAsMeta == false)
+    }
+
     @Test("Ce qui est enregistré se relit à l'identique")
     func roundTrip() async throws {
         let directory = temporaryDirectory()

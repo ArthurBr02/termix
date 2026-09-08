@@ -1155,3 +1155,20 @@ les règles de `DangerGuard` et l'apparence du terminal attendent leur jalon.
 de L3 disait « `HostStore` + éditeur de fiche » sans détailler les sections, et le reste du travail
 avait l'air complet. Une comparaison mécanique des fichiers macOS sans équivalent Linux aurait
 attrapé ça tout de suite — elle est désormais dans la recette de parité.
+
+### 2026-09-08 — Alt comme Meta, réglable, en même temps que macOS
+
+Suit la fonction née côté macOS le même jour (voir `progress.md`) : `optionAsMeta` dans
+`preferences.json`, optionnel, `true` à l'absence. Porté d'emblée plutôt que laissé au rattrapage,
+parce que le champ voyage : un dossier de configuration copié d'un Mac ici, puis renvoyé, aurait
+perdu le réglage au premier `persist()` de la version qui l'ignore — `from_json` ne conserve pas les
+clés inconnues.
+
+`TerminalWidget` ne pose plus `VTERM_MOD_ALT` quand le réglage est faux, aux deux endroits qui le
+posaient : le modificateur des touches nommées et celui du texte. `SessionManager::setOptionAsMeta`
+l'applique aux sessions ouvertes et le retient pour les suivantes ; `MainWindow` le passe à chaque
+onglet créé et relaie le signal du dialogue à tous les onglets déjà ouverts.
+
+`PreferencesDialog` gagne son onglet « Clavier » et reçoit désormais le `PreferencesStore` — les
+règles de `DangerGuard` l'y rejoindront en L5. `tests/PreferencesStoreTests.cpp` est nouveau, avec
+les deux cas jumeaux de la suite Swift.

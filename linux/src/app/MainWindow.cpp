@@ -157,6 +157,7 @@ GridController* MainWindow::addTab(GridLayout layout, const QString& title) {
     });
 
     controller->setHostStore(&hostStore_);
+    controller->sessions().setOptionAsMeta(preferencesStore_.optionAsMeta());
 
     stack_->addWidget(tab.widget);
     tabs_.push_back(std::move(tab));
@@ -269,8 +270,13 @@ void MainWindow::replaceWorkspace(const Uuid& workspaceID) {
 }
 
 void MainWindow::showPreferences() {
-    PreferencesDialog dialog(hostStore_, this);
+    PreferencesDialog dialog(hostStore_, preferencesStore_, this);
     connect(&dialog, &PreferencesDialog::categoriesChanged, sidebar_, &SidebarWidget::refresh);
+    // Le réglage vaut pour les onglets déjà ouverts : sinon le clavier dépendrait de l'ordre dans
+    // lequel on les a ouverts.
+    connect(&dialog, &PreferencesDialog::optionAsMetaChanged, this, [this](bool enabled) {
+        for (auto& tab : tabs_) tab.controller->sessions().setOptionAsMeta(enabled);
+    });
     dialog.exec();
 }
 

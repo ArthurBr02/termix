@@ -215,7 +215,7 @@ void TerminalWidget::resizeEvent(QResizeEvent* event) {
 void TerminalWidget::keyPressEvent(QKeyEvent* event) {
     int mod = VTERM_MOD_NONE;
     if (event->modifiers() & Qt::ShiftModifier) mod |= VTERM_MOD_SHIFT;
-    if (event->modifiers() & Qt::AltModifier) mod |= VTERM_MOD_ALT;
+    if (optionAsMeta_ && (event->modifiers() & Qt::AltModifier)) mod |= VTERM_MOD_ALT;
     if (event->modifiers() & Qt::ControlModifier) mod |= VTERM_MOD_CTRL;
     const auto modifier = static_cast<VTermModifier>(mod);
 
@@ -289,7 +289,8 @@ void TerminalWidget::keyPressEvent(QKeyEvent* event) {
 
     const QString text = event->text();
     if (!text.isEmpty()) {
-        const auto textModifier = (event->modifiers() & Qt::AltModifier) ? VTERM_MOD_ALT : VTERM_MOD_NONE;
+        const auto textModifier =
+            (optionAsMeta_ && (event->modifiers() & Qt::AltModifier)) ? VTERM_MOD_ALT : VTERM_MOD_NONE;
         for (const char32_t codepoint : text.toStdU32String()) vterm_->sendChar(codepoint, textModifier);
         return;
     }

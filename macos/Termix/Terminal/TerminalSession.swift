@@ -80,6 +80,12 @@ final class TerminalSession: Identifiable {
 
     var isRemote: Bool { kind.target != nil }
 
+    /// Vrai quand ⌥ part en ESC vers le processus, faux quand macOS compose le caractère.
+    var optionAsMeta: Bool {
+        get { view.optionAsMetaKey }
+        set { view.optionAsMetaKey = newValue }
+    }
+
     @ObservationIgnored
     private var wantsFocus = false
     @ObservationIgnored

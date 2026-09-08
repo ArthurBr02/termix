@@ -177,6 +177,9 @@ ConfigArchive::Documents ConfigArchive::applied(const Documents& current, Import
                 for (const auto& section : *documents.preferences->collapsedSidebarSections) sections.insert(section);
             }
             merged.collapsedSidebarSections = std::vector<std::string>(sections.begin(), sections.end());
+            merged.optionAsMeta = documents.preferences->optionAsMeta
+                                      ? documents.preferences->optionAsMeta
+                                      : (current.preferences ? current.preferences->optionAsMeta : std::nullopt);
             result.preferences = std::move(merged);
         }
     }

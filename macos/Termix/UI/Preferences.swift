@@ -8,6 +8,8 @@ struct PreferencesView: View {
 
     var body: some View {
         TabView {
+            KeyboardSettings(preferences: preferences)
+                .tabItem { Label("Clavier", systemImage: "keyboard") }
             DangerRulesSettings(preferences: preferences)
                 .tabItem { Label("Sécurité", systemImage: "exclamationmark.shield") }
             HostCategoriesSettings(hosts: hosts)
@@ -20,6 +22,35 @@ struct PreferencesView: View {
             await preferences.load()
             await hosts.load()
         }
+    }
+}
+
+/// Ce que le terminal fait des touches mortes de macOS.
+struct KeyboardSettings: View {
+    let preferences: PreferencesStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle("Utiliser Option comme touche Meta", isOn: Binding(
+                get: { preferences.optionAsMeta },
+                set: { value in Task { await preferences.setOptionAsMeta(value) } }
+            ))
+
+            Text("Activé, ⌥ préfixe la frappe d'un ESC : c'est ce qu'attendent les raccourcis Alt "
+                 + "de readline, de tmux et d'Emacs.\n\n"
+                 + "Désactivé, la touche revient à macOS, qui compose alors les caractères de la "
+                 + "disposition clavier — ⌥⇧L pour « | », ⌥N pour « ~ » sur un clavier français.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Le réglage vaut pour les terminaux déjà ouverts.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
     }
 }
 

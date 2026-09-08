@@ -867,3 +867,16 @@ Consigner ici tout écart à `PLAN_INITIAL.md`, avec sa raison. Format : date, d
   `-O exit` ; les sessions tombent et se rouvrent d'elles-mêmes par le backoff d'`AppState`, avec
   les nouvelles options. Écarté : prévenir l'utilisateur et le laisser reconnecter à la main — c'est
   exactement l'état de choses qui a produit le bug.
+- **2026-09-08 — La touche Option, Meta ou composition, au choix.** Signalé par Arthur : ⌥⇧L ne
+  donne pas « | » dans un pane. SwiftTerm arrive avec `optionAsMetaKey = true`, donc ⌥ préfixe la
+  frappe d'un ESC au lieu de laisser macOS composer le caractère de la disposition — sur un clavier
+  français, c'est « | », « ~ », « # », « { } », « [ ] » perdus d'un coup. Réglage plutôt que défaut
+  inversé : Meta reste ce qu'attendent les raccourcis Alt de readline, tmux et Emacs, et le choix
+  dépend de la disposition clavier de chacun. `optionAsMeta` est optionnel dans `preferences.json`
+  et vaut `true` à l'absence, comme le fait déjà `collapsedSidebarSections` — aucun schéma touché,
+  un fichier écrit par une version ignorante se relit sans perte. Appliqué par `SessionManager` aux
+  sessions ouvertes comme à celles qui suivront, sur le même câblage que `dangerRules` (`.task` +
+  `.onChange` dans `RootView`), sans quoi le réglage dépendrait de l'ordre d'ouverture des onglets.
+  À savoir : SwiftTerm bascule lui-même le drapeau sur ⌘⌥O, sans en avertir personne — les
+  Préférences peuvent donc afficher l'inverse de ce que fait le terminal jusqu'à la prochaine
+  bascule depuis la case.

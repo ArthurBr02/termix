@@ -21,6 +21,8 @@ struct PreferencesDocument {
     /// Sections repliées de la barre latérale. **Optionnel à dessein** : un champ obligatoire
     /// ajouté après coup rendrait illisibles les fichiers déjà écrits, faute de clé à décoder.
     std::optional<std::vector<std::string>> collapsedSidebarSections;
+    /// Optionnel, comme au-dessus : absent des fichiers écrits avant que le réglage existe.
+    std::optional<bool> optionAsMeta;
 };
 
 void to_json(nlohmann::json& json, const PreferencesDocument& document);
@@ -41,6 +43,11 @@ public:
 
     [[nodiscard]] bool isSectionCollapsed(const std::string& identifier) const;
     void setSectionCollapsed(const std::string& identifier, bool collapsed);
+
+    /// Vrai quand Alt préfixe la frappe d'un ESC, comme la touche Meta des terminaux d'antan. Faux
+    /// laisse le caractère composé par la disposition clavier partir seul.
+    [[nodiscard]] bool optionAsMeta() const { return document_.optionAsMeta.value_or(true); }
+    void setOptionAsMeta(bool enabled);
 
 private:
     void persist();

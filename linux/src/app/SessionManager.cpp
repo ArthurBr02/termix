@@ -18,6 +18,7 @@ TerminalSession* SessionManager::start(PaneKind kind, const Uuid& cellID, std::o
     }
     auto session = std::make_unique<TerminalSession>(std::move(kind));
     auto* raw = session.get();
+    raw->widget()->setOptionAsMeta(optionAsMeta_);
     sessions_[cellID] = std::move(session);
     raw->start(std::move(directory));
     return raw;
@@ -46,6 +47,11 @@ void SessionManager::remap(const std::vector<Uuid>& previous, const std::vector<
     for (size_t i = 0; i < next.size() && i < carried.size(); ++i) {
         sessions_[next[i]] = std::move(carried[i]);
     }
+}
+
+void SessionManager::setOptionAsMeta(bool enabled) {
+    optionAsMeta_ = enabled;
+    for (auto& [id, session] : sessions_) session->widget()->setOptionAsMeta(enabled);
 }
 
 void SessionManager::discardAll() {

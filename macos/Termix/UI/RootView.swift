@@ -204,6 +204,7 @@ struct RootView: View {
             await snippets.load()
             await preferences.load()
             state.dangerRules = preferences.dangerRules
+            state.sessions.optionAsMeta = preferences.optionAsMeta
 
             if let workspaceID, let workspace = workspaces[workspaceID] {
                 open(workspace)
@@ -219,6 +220,7 @@ struct RootView: View {
         // Un motif modifié dans les réglages vaut pour les fenêtres déjà ouvertes : sinon la
         // protection dépendrait de l'ordre dans lequel on a ouvert ses onglets.
         .onChange(of: preferences.dangerRules) { state.dangerRules = preferences.dangerRules }
+        .onChange(of: preferences.optionAsMeta) { state.sessions.optionAsMeta = preferences.optionAsMeta }
         .onDisappear { state.shutdown() }
     }
 

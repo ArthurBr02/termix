@@ -22,6 +22,7 @@ add_executable(termix_tests
     NaturalOrderTests.cpp
     Osc7ParserTests.cpp
     PathsTests.cpp
+    PreferencesStoreTests.cpp
     ProcessDirectoryTests.cpp
     ResultTests.cpp
     SFTPWireTests.cpp

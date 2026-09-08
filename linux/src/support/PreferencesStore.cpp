@@ -14,6 +14,7 @@ void to_json(nlohmann::json& json, const PreferencesDocument& document) {
         {"dangerRules", document.dangerRules},
     };
     setIfPresent(json, "collapsedSidebarSections", document.collapsedSidebarSections);
+    setIfPresent(json, "optionAsMeta", document.optionAsMeta);
 }
 
 void from_json(const nlohmann::json& json, PreferencesDocument& document) {
@@ -21,6 +22,7 @@ void from_json(const nlohmann::json& json, PreferencesDocument& document) {
     document.dangerRules = json.at("dangerRules").get<std::vector<DangerRule>>();
     document.collapsedSidebarSections =
         getIfPresent<std::vector<std::string>>(json, "collapsedSidebarSections");
+    document.optionAsMeta = getIfPresent<bool>(json, "optionAsMeta");
 }
 
 PreferencesStore::PreferencesStore(JsonStore store) : store_(std::move(store)) {}
@@ -59,6 +61,12 @@ void PreferencesStore::setSectionCollapsed(const std::string& identifier, bool c
     }
 
     document_.collapsedSidebarSections = std::move(sections);
+    persist();
+}
+
+void PreferencesStore::setOptionAsMeta(bool enabled) {
+    if (optionAsMeta() == enabled) return;
+    document_.optionAsMeta = enabled;
     persist();
 }
 

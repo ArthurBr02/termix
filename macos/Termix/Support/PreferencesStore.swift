@@ -10,6 +10,8 @@ struct PreferencesDocument: StoredDocument {
     /// Sections repliées de la barre latérale. **Optionnel à dessein** : un champ obligatoire
     /// ajouté après coup rendrait illisibles les fichiers déjà écrits, faute de clé à décoder.
     var collapsedSidebarSections: [String]?
+    /// Optionnel, comme au-dessus : absent des fichiers écrits avant que le réglage existe.
+    var optionAsMeta: Bool?
 }
 
 /// Les réglages de l'application, partagés par toutes les fenêtres.
@@ -19,6 +21,9 @@ final class PreferencesStore {
     private(set) var dangerRules: [DangerRule] = DangerRule.builtIn
     /// Sections repliées de la barre latérale, par leur identifiant.
     private(set) var collapsedSidebarSections: Set<String> = []
+    /// Vrai quand ⌥ préfixe la frappe d'un ESC, comme la touche Meta des terminaux d'antan. Faux
+    /// rend la touche à macOS, qui compose alors les caractères de la disposition clavier.
+    private(set) var optionAsMeta = true
     private(set) var lastError: String?
 
     @ObservationIgnored private let store: JSONStore
@@ -36,6 +41,7 @@ final class PreferencesStore {
             let document = try await store.load(PreferencesDocument.self)
             dangerRules = Self.merged(document?.dangerRules ?? DangerRule.builtIn)
             collapsedSidebarSections = Set(document?.collapsedSidebarSections ?? [])
+            optionAsMeta = document?.optionAsMeta ?? true
             lastError = nil
         } catch {
             dangerRules = DangerRule.builtIn
@@ -95,25 +101,30 @@ final class PreferencesStore {
         await persist()
     }
 
+    func setOptionAsMeta(_ isEnabled: Bool) async {
+        guard isEnabled != optionAsMeta else { return }
+        optionAsMeta = isEnabled
+        await persist()
+    }
+
     func snapshot() -> PreferencesDocument {
         PreferencesDocument(
             dangerRules: dangerRules,
-            collapsedSidebarSections: collapsedSidebarSections.sorted()
+            collapsedSidebarSections: collapsedSidebarSections.sorted(),
+            optionAsMeta: optionAsMeta
         )
     }
 
     func adopt(_ document: PreferencesDocument) async {
         dangerRules = Self.merged(document.dangerRules)
         collapsedSidebarSections = Set(document.collapsedSidebarSections ?? [])
+        optionAsMeta = document.optionAsMeta ?? true
         await persist()
     }
 
     private func persist() async {
         do {
-            try await store.save(PreferencesDocument(
-                dangerRules: dangerRules,
-                collapsedSidebarSections: collapsedSidebarSections.sorted()
-            ))
+            try await store.save(snapshot())
             lastError = nil
         } catch {
             lastError = String(describing: error)

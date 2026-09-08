@@ -143,7 +143,8 @@ struct ConfigArchive: Codable, Sendable {
                     collapsedSidebarSections: Set(
                         (current.preferences?.collapsedSidebarSections ?? [])
                             + (preferences.collapsedSidebarSections ?? [])
-                    ).sorted()
+                    ).sorted(),
+                    optionAsMeta: preferences.optionAsMeta ?? current.preferences?.optionAsMeta
                 )
         }
         if let cronHistory = documents.cronHistory {

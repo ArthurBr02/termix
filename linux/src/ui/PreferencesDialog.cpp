@@ -1,8 +1,10 @@
 #include "ui/PreferencesDialog.hpp"
 
 #include "ssh/HostStore.hpp"
+#include "support/PreferencesStore.hpp"
 #include "ui/Theme.hpp"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -17,12 +19,14 @@
 
 namespace termix {
 
-PreferencesDialog::PreferencesDialog(HostStore& store, QWidget* parent) : QDialog(parent), store_(store) {
+PreferencesDialog::PreferencesDialog(HostStore& store, PreferencesStore& preferences, QWidget* parent)
+    : QDialog(parent), store_(store), preferences_(preferences) {
     setWindowTitle("Réglages");
     resize(520, 420);
 
     auto* layout = new QVBoxLayout(this);
     auto* tabs = new QTabWidget(this);
+    tabs->addTab(buildKeyboardPage(), "Clavier");
     tabs->addTab(buildCategoriesPage(), "Catégories");
     layout->addWidget(tabs);
 
@@ -32,6 +36,36 @@ PreferencesDialog::PreferencesDialog(HostStore& store, QWidget* parent) : QDialo
     layout->addWidget(buttons);
 
     refreshCategories();
+}
+
+QWidget* PreferencesDialog::buildKeyboardPage() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setSpacing(10);
+
+    auto* toggle = new QCheckBox("Utiliser Alt comme touche Meta", page);
+    toggle->setChecked(preferences_.optionAsMeta());
+    layout->addWidget(toggle);
+
+    auto* explanation = new QLabel(
+        "Activé, Alt préfixe la frappe d'un ESC : c'est ce qu'attendent les raccourcis Alt de "
+        "readline, de tmux et d'Emacs.\n\n"
+        "Désactivé, le caractère composé par la disposition clavier part seul.",
+        page
+    );
+    explanation->setWordWrap(true);
+    QPalette explanationPalette = explanation->palette();
+    explanationPalette.setColor(QPalette::WindowText, Theme::captionText(palette()));
+    explanation->setPalette(explanationPalette);
+    layout->addWidget(explanation);
+    layout->addStretch();
+
+    connect(toggle, &QCheckBox::toggled, this, [this](bool enabled) {
+        preferences_.setOptionAsMeta(enabled);
+        emit optionAsMetaChanged(enabled);
+    });
+
+    return page;
 }
 
 QWidget* PreferencesDialog::buildCategoriesPage() {
